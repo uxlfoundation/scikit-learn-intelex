@@ -231,7 +231,9 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'` or `'minkowski'` with ``p`` != `2`
+       - ``metric`` not in [`'euclidean'`, `'l2'`, `'manhattan'`, `'l1'`, `'cityblock'`, `'chebyshev'`, `'minkowski'`, `'cosine'`]
+       - ``metric`` = `'minkowski'` with ``p`` < `1`
+       - ``metric_params`` != `None`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
      - Only dense data is supported
    * - :obj:`sklearn.cluster.HDBSCAN`
@@ -562,7 +564,9 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'`
+       - ``metric`` not in [`'euclidean'`, `'l2'`, `'manhattan'`, `'l1'`, `'cityblock'`, `'chebyshev'`, `'minkowski'`, `'cosine'`]
+       - ``metric`` = `'minkowski'` with ``p`` < `1`
+       - ``metric_params`` != `None`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
      - Only dense data is supported
    * - :obj:`sklearn.cluster.HDBSCAN`
@@ -829,7 +833,9 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'`
+       - ``metric`` not in [`'euclidean'`, `'l2'`, `'manhattan'`, `'l1'`, `'cityblock'`, `'chebyshev'`, `'minkowski'`, `'cosine'`]
+       - ``metric`` = `'minkowski'` with ``p`` < `1`
+       - ``metric_params`` != `None`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
      - Only dense data is supported
 
