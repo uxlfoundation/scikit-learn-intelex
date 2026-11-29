@@ -14,6 +14,14 @@
 * limitations under the License.
 *******************************************************************************/
 
+#include <charconv>
+#include <cstddef>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
 #ifdef ONEDAL_DATA_PARALLEL
 #include <sycl/sycl.hpp>
 #endif // ONEDAL_DATA_PARALLEL
@@ -117,8 +125,178 @@ sycl::queue get_queue_by_pylong_pointer(const py::int_& syclobj) {
     return sycl::queue{ *static_cast<sycl::queue*>(ptr) };
 }
 
+// Implements SYCL filter selector strings with the SYCL 2020 callable device selector
+// API, matching DPCTL behavior without the deprecated
+// ``sycl::ext::oneapi::filter_selector`` extension.
+// Adapted from https://github.com/IntelPython/dpctl/pull/2420.
+namespace {
+
+constexpr int reject_device = -1;
+
+// Splits ``s`` on ``delim``, dropping empty tokens.
+std::vector<std::string> tokenize(const std::string& s, char delim) {
+    std::vector<std::string> tokens;
+    std::size_t start = 0;
+    while (start <= s.size()) {
+        auto end = s.find(delim, start);
+        if (end == std::string::npos) {
+            end = s.size();
+        }
+        if (end > start) {
+            tokens.emplace_back(s, start, end - start);
+        }
+        start = end + 1;
+    }
+    return tokens;
+}
+
+std::optional<sycl::backend> backend_from_token(const std::string& tok) {
+    if (tok == "opencl") {
+        return sycl::backend::opencl;
+    }
+    if (tok == "level_zero") {
+        return sycl::backend::ext_oneapi_level_zero;
+    }
+    if (tok == "cuda") {
+        return sycl::backend::ext_oneapi_cuda;
+    }
+    if (tok == "hip") {
+        return sycl::backend::ext_oneapi_hip;
+    }
+    return std::nullopt;
+}
+
+std::optional<sycl::info::device_type> device_type_from_token(const std::string& tok) {
+    if (tok == "cpu") {
+        return sycl::info::device_type::cpu;
+    }
+    if (tok == "gpu") {
+        return sycl::info::device_type::gpu;
+    }
+    if (tok == "accelerator") {
+        return sycl::info::device_type::accelerator;
+    }
+    if (tok == "custom") {
+        return sycl::info::device_type::custom;
+    }
+    return std::nullopt;
+}
+
+// Parses a non-negative decimal int; nullopt on any other input.
+std::optional<int> device_num_from_token(const std::string& tok) {
+    for (char c : tok) {
+        if (c < '0' || c > '9') {
+            return std::nullopt;
+        }
+    }
+    int num = 0;
+    const char* first = tok.data();
+    const char* last = first + tok.size();
+    auto [ptr, ec] = std::from_chars(first, last, num);
+    if (ec != std::errc{} || ptr != last) {
+        return std::nullopt;
+    }
+    return num;
+}
+
+bool matches_backend_and_type(const std::optional<sycl::backend>& be,
+                              const std::optional<sycl::info::device_type>& dt,
+                              const sycl::device& d) {
+    if (be && d.get_backend() != *be) {
+        return false;
+    }
+    if (dt && d.get_info<sycl::info::device::device_type>() != *dt) {
+        return false;
+    }
+    return true;
+}
+
+[[noreturn]] void throw_invalid_filter(const std::string& fs) {
+    throw std::invalid_argument("Invalid filter string '" + fs +
+                                "'. Filters are comma-separated and have the form "
+                                "backend:device_type:device_num, where each component is "
+                                "optional.");
+}
+
+// Selects devices matching a filter selector string: a comma-separated list of filters,
+// each of the form ``backend:device_type:device_num`` with every component optional and
+// in any order. ``device_num`` counts devices matching the filter's backend and device
+// type. Matching devices are scored by ``sycl::default_selector_v``. Throws
+// ``std::invalid_argument`` if the string is malformed.
+class filter_selector {
+public:
+    explicit filter_selector(const std::string& fs) {
+        std::vector<std::pair<filter, std::optional<int>>> parsed;
+        for (const auto& filter_str : tokenize(fs, ',')) {
+            auto tokens = tokenize(filter_str, ':');
+            if (tokens.size() > 3) {
+                throw_invalid_filter(fs);
+            }
+
+            filter f;
+            std::optional<int> device_num;
+            for (const auto& tok : tokens) {
+                if (auto be = backend_from_token(tok); be && !f.backend) {
+                    f.backend = be;
+                }
+                else if (auto dt = device_type_from_token(tok); dt && !f.device_type) {
+                    f.device_type = dt;
+                }
+                else if (auto num = device_num_from_token(tok); num && !device_num) {
+                    device_num = num;
+                }
+                else {
+                    throw_invalid_filter(fs);
+                }
+            }
+            parsed.emplace_back(std::move(f), device_num);
+        }
+
+        // Resolve device numbers; a filter whose device does not exist is dropped
+        for (auto& [f, device_num] : parsed) {
+            if (device_num) {
+                int idx = 0;
+                for (const auto& d : get_devices()) {
+                    if (!matches_backend_and_type(f.backend, f.device_type, d)) {
+                        continue;
+                    }
+                    if (idx++ == *device_num) {
+                        f.device = d;
+                        break;
+                    }
+                }
+                if (!f.device) {
+                    continue;
+                }
+            }
+            filters_.push_back(std::move(f));
+        }
+    }
+
+    int operator()(const sycl::device& d) const {
+        for (const auto& f : filters_) {
+            if (matches_backend_and_type(f.backend, f.device_type, d) &&
+                (!f.device || *f.device == d)) {
+                return sycl::default_selector_v(d);
+            }
+        }
+        return reject_device;
+    }
+
+private:
+    struct filter {
+        std::optional<sycl::backend> backend;
+        std::optional<sycl::info::device_type> device_type;
+        std::optional<sycl::device> device;
+    };
+
+    std::vector<filter> filters_;
+};
+
+} // namespace
+
 sycl::queue get_queue_by_filter_string(const std::string& filter) {
-    filter_selector_wrapper selector{ filter };
+    filter_selector selector{ filter };
     return sycl::queue{ selector };
 }
 
