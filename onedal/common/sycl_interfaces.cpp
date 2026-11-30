@@ -14,6 +14,7 @@
 * limitations under the License.
 *******************************************************************************/
 
+#ifdef ONEDAL_DATA_PARALLEL
 #include <charconv>
 #include <cstddef>
 #include <optional>
@@ -22,7 +23,6 @@
 #include <utility>
 #include <vector>
 
-#ifdef ONEDAL_DATA_PARALLEL
 #include <sycl/sycl.hpp>
 #endif // ONEDAL_DATA_PARALLEL
 
