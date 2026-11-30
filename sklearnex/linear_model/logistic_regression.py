@@ -218,7 +218,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             y,
             sample_weight,
         )
-        if sklearn_check_version("1.10") and len(_NUMPY_FITTED_ATTRS):
+        if sklearn_check_version("1.11") and len(_NUMPY_FITTED_ATTRS):
             self._move_attributes_to_numpy()
         return self
 
@@ -528,7 +528,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
     def _error_out_on_incompatible_devices(self, X, method_name: str) -> None:
         # This can happen when fitting on GPU and then passing a CPU array to predict
         if not isinstance(self.coef_, np.ndarray) and not issparse(self.coef_):
-            if sklearn_check_version("1.10"):
+            if sklearn_check_version("1.11"):
                 if not len(_NUMPY_FITTED_ATTRS):
                     check_same_namespace(X, self, attribute="coef_", method=method_name)
             elif sklearn_check_version("1.9"):
@@ -550,7 +550,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         else:
             xp_y, _ = get_namespace(self.classes_)
 
-        if sklearn_check_version("1.10"):
+        if sklearn_check_version("1.11"):
             xp, _, device = get_namespace_and_device(X)
         else:
             xp, _ = get_namespace(X)
@@ -563,7 +563,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             dtype=[xp.float64, xp.float32],
         )
 
-        if sklearn_check_version("1.10"):
+        if sklearn_check_version("1.11"):
             if not len(_NUMPY_FITTED_ATTRS):
                 check_same_namespace(X, self, attribute="coef_", method="predict")
         elif sklearn_check_version("1.9"):
@@ -581,7 +581,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         y = xp_y.take(self.classes_, xp_y.reshape(res, (-1,)), axis=0)
 
         if (
-            sklearn_check_version("1.10")
+            sklearn_check_version("1.11")
             and len(_NUMPY_FITTED_ATTRS)
             and isinstance(y, np.ndarray)
             and (np.issubdtype(y.dtype, np.number) or np.issubdtype(y.dtype, np.bool_))
@@ -608,7 +608,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             dtype=[xp.float64, xp.float32],
         )
 
-        if sklearn_check_version("1.10"):
+        if sklearn_check_version("1.11"):
             if not len(_NUMPY_FITTED_ATTRS):
                 check_same_namespace(X, self, attribute="coef_", method="predict_proba")
         elif sklearn_check_version("1.9"):
@@ -632,11 +632,17 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
     # because array API support here is limited to GPU only, which could
     # lead to issues when scikit-learn's code paths look at that tag.
     def _onedal_predict_log_proba(self, X, queue=None):
-        if sklearn_check_version("1.10"):
-            return super().predict_log_proba(X)
         if queue is None or queue.sycl_device.is_cpu:
             self._error_out_on_incompatible_devices(X, "predict_log_proba")
-            return daal4py_predict(self, X, "computeClassLogProbabilities")
+            if sklearn_check_version("1.11"):
+                if isinstance(self.coef_, np.ndarray):
+                    return daal4py_predict(self, X, "computeClassLogProbabilities")
+                else:
+                    return super().predict_log_proba(X)
+            else:
+                return daal4py_predict(self, X, "computeClassLogProbabilities")
+        if sklearn_check_version("1.11"):
+            return super().predict_log_proba(X)
 
         y_proba = self._onedal_predict_proba(X, queue)
         xp, _ = get_namespace(X)
@@ -652,7 +658,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         return xp.log(y_proba)
 
     def _onedal_decision_function(self, X, queue=None):
-        if sklearn_check_version("1.10"):
+        if sklearn_check_version("1.11"):
             return super().decision_function(X)
         if queue is None or queue.sycl_device.is_cpu:
             self._error_out_on_incompatible_devices(X, "decision_function")

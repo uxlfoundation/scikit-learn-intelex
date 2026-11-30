@@ -36,7 +36,7 @@ from ..base import Tags, oneDALEstimator
 if sklearn_check_version("1.9"):
     from sklearn.utils._array_api import _estimator_with_converted_arrays
 
-if sklearn_check_version("1.10"):
+if sklearn_check_version("1.11"):
     # This was added around the time of code freezes of both sklearn1.10
     # and sklearnex2026.3. At the time of writing, it wasn't certain
     # whether this feature was going to make it into sklearn1.10 or not,
