@@ -15,8 +15,8 @@
 *******************************************************************************/
 
 #ifdef ONEDAL_DATA_PARALLEL
-#include <charconv>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -183,18 +183,21 @@ std::optional<sycl::info::device_type> device_type_from_token(const std::string&
 }
 
 // Parses a non-negative decimal int; nullopt on any other input.
+// Implemented without std::from_chars, which needs a libstdc++ with <charconv>.
 std::optional<int> device_num_from_token(const std::string& tok) {
+    if (tok.empty()) {
+        return std::nullopt;
+    }
+    int num = 0;
     for (char c : tok) {
         if (c < '0' || c > '9') {
             return std::nullopt;
         }
-    }
-    int num = 0;
-    const char* first = tok.data();
-    const char* last = first + tok.size();
-    auto [ptr, ec] = std::from_chars(first, last, num);
-    if (ec != std::errc{} || ptr != last) {
-        return std::nullopt;
+        const int digit = c - '0';
+        if (num > (std::numeric_limits<int>::max() - digit) / 10) {
+            return std::nullopt;
+        }
+        num = num * 10 + digit;
     }
     return num;
 }
