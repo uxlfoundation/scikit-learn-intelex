@@ -29,6 +29,7 @@ if "%PYTHON%"=="python" (
 )
 
 set SCIPY_ARRAY_API=1
+set MKL_CBWR=AUTO
 
 %PYTHON% -c "from sklearnex import patch_sklearn; patch_sklearn()" || set exitcode=1
 
