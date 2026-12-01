@@ -5,7 +5,7 @@ pytest-mock==3.17.0
 numpy>=1.23.5 ; python_version == '3.11'
 numpy>=2.0.0 ; python_version >= '3.12'
 scikit-learn==1.9.1
-pandas==3.1.1
+pandas==3.1.2
 xgboost==3.2.0 ; python_version <= '3.11'
 xgboost==3.4.1 ; python_version >= '3.12'
 lightgbm==4.7.0
@@ -16,6 +16,6 @@ shap==0.54.1 ; python_version >= '3.12'
 treelite==4.8.1
 array-api-compat==1.16.0
 array-api-strict==2.6.1
-polars==2.1.0
-packaging==26.3
-pyyaml==6.0.3
+polars==2.2.0
+packaging==26.4
+pyyaml==6.0.4
