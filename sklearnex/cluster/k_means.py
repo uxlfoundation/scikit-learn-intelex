@@ -15,7 +15,6 @@
 # ==============================================================================
 
 import logging
-import numbers
 import warnings
 
 import numpy as np
@@ -38,7 +37,10 @@ from onedal.utils.validation import _is_arraylike_not_scalar, _is_csr
 from .._device_offload import dispatch, wrap_output_data
 from .._utils import PatchingConditionsChain
 from ..base import oneDALEstimator
-from ..utils._array_api import enable_array_api
+from ..utils._array_api import (
+    base_move_estimator_to,
+    enable_array_api,
+)
 from ..utils.validation import validate_data
 
 if sklearn_check_version("1.9"):
@@ -130,6 +132,9 @@ class KMeans(oneDALEstimator, _sklearn_KMeans):
 
     def fit(self, X, y=None, sample_weight=None):
         self._validate_params()
+
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
 
         dispatch(
             self,
@@ -313,6 +318,12 @@ class KMeans(oneDALEstimator, _sklearn_KMeans):
                 check_same_namespace(
                     X, self, attribute="cluster_centers_", method="predict"
                 )
+        if not hasattr(self, "_onedal_estimator"):
+            self._initialize_onedal_estimator()
+            self._onedal_estimator._create_model(
+                self.cluster_centers_,
+                self.labels_,
+            )
         return self._onedal_estimator.predict(X, queue=queue)
 
     def _onedal_supported(self, method_name, *data):
@@ -428,6 +439,12 @@ class KMeans(oneDALEstimator, _sklearn_KMeans):
                 check_same_namespace(
                     X, self, attribute="cluster_centers_", method="score"
                 )
+        if not hasattr(self, "_onedal_estimator"):
+            self._initialize_onedal_estimator()
+            self._onedal_estimator._create_model(
+                self.cluster_centers_,
+                self.labels_,
+            )
         return self._onedal_estimator.score(X, queue=queue)
 
     def _save_attributes(self):
@@ -453,6 +470,18 @@ class KMeans(oneDALEstimator, _sklearn_KMeans):
                 ConvergenceWarning,
                 stacklevel=2,
             )
+
+    def __sklearn_array_api_convert__(self, converter):
+        out, is_fitted, is_supported_device = base_move_estimator_to(
+            self, converter, ["_onedal_estimator"], "cluster_centers_"
+        )
+        if is_fitted and is_supported_device:
+            out._initialize_onedal_estimator()
+            out._onedal_estimator._create_model(
+                out.cluster_centers_,
+                out.labels_,
+            )
+        return out
 
     fit.__doc__ = _sklearn_KMeans.fit.__doc__
     predict.__doc__ = _sklearn_KMeans.predict.__doc__
