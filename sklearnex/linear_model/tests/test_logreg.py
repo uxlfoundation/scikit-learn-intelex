@@ -65,7 +65,7 @@ if sklearn_check_version("1.9"):
         assert_same_namespace,
     )
 
-KEEP_LOGREG_AS_NUMPY: bool = len(_NUMPY_FITTED_ATTRS) > 0
+KEEP_LOGREG_AS_NUMPY: bool = "LogisticRegression" in _NUMPY_FITTED_ATTRS
 
 
 def prepare_input(X, y, dataframe, queue):
