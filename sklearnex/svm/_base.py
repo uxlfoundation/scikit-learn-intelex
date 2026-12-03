@@ -1157,9 +1157,8 @@ class BaseSVR(BaseSVM):
         # so the attributes need to be adapted to scikit-learn's types and formats.
         # TODO: remove this once oneDAL fixes issues with empty models
         if not self._support_vectors_internal.shape[0]:
-            # So far, this situation can only be encountered with sparse
-            # support vectors, which in turn can only be encountered on CPU
-            # with a numpy namespace, and only on SVR.
+            # So far, this situation can only be encountered with SVR,
+            # which is only supported on CPU.
             assert is_regressor(self)
             del self._onedal_estimator
             if self._sparse:
