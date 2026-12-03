@@ -764,10 +764,11 @@ def test_prediction_with_zero_support_vectors_no_fit_fallback(sparse, dtype):
     pred_deser = model_deser.predict(X)
     np.testing.assert_almost_equal(pred_deser, pred_sklearn)
 
-    xp, _, device = get_namespace_and_device(X)
-    model_moved = move_estimator_to(model, xp=xp, device=device)
-    pred_moved = model_moved.predict(X)
-    np.testing.assert_almost_equal(pred_moved, pred_sklearn)
+    if sklearn_check_version("1.9"):
+        xp, _, device = get_namespace_and_device(X)
+        model_moved = move_estimator_to(model, xp=xp, device=device)
+        pred_moved = model_moved.predict(X)
+        np.testing.assert_almost_equal(pred_moved, pred_sklearn)
 
 
 @pytest.mark.allow_sklearn_fallback

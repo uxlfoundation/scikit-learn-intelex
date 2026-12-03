@@ -357,8 +357,10 @@ class BaseSVM(oneDALEstimator):
 
         # Note: the multi-class version from scikit-learn produces NumPy
         # arrays. This can be removed if that detail changes in the future
-        if self._is_multi_class_classifier() and not sp.issparse(
-            self._support_vectors_internal
+        if (
+            self._is_multi_class_classifier()
+            and not sp.issparse(self._support_vectors_internal)
+            and sklearn_check_version("1.9")
         ):
             xp, _, device = get_namespace_and_device(self._support_vectors_internal)
             coef = move_to(coef, xp=xp, device=device)
