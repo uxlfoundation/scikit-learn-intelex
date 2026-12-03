@@ -189,6 +189,8 @@ This function is only supported for the following estimators from the |sklearnex
 - :obj:`sklearn.cluster.HDBSCAN`
 - :obj:`sklearn.linear_model.LinearRegression`
 - :obj:`sklearn.linear_model.Ridge`
+- :obj:`sklearnex.linear_model.IncrementalLinearRegression`
+- :obj:`sklearnex.linear_model.IncrementalRidge`
 - :obj:`sklearn.cluster.DBSCAN`
 - :obj:`sklearn.cluster.KMeans`
 - :obj:`sklearn.neighbors.NearestNeighbors`
