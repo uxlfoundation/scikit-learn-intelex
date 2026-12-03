@@ -469,7 +469,7 @@ def logistic_regression_path_d4p(
     return coefs, None, np.asarray(Cs, dtype=X.dtype), n_iter
 
 
-def daal4py_fit(self, X, y, sample_weight=None):
+def daal4py_fit(self, X, y, sample_weight=None, **params):
     which, what = logistic_module, "_logistic_regression_path"
     # Note: as of scikit-learn1.8, 'n_jobs' is deprecated for logistic regression
     # and throws a warning. Their functions still have 'n_threads' as a parameter,
@@ -492,7 +492,7 @@ def daal4py_fit(self, X, y, sample_weight=None):
     replacer = logistic_regression_path
     try:
         setattr(which, what, replacer)
-        clf = LogisticRegression_original.fit(self, X, y, sample_weight)
+        clf = LogisticRegression_original.fit(self, X, y, sample_weight, **params)
     finally:
         setattr(which, what, lr_path_original)
         if sklearn_check_version("1.8"):

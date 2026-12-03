@@ -15,6 +15,7 @@
 # ===============================================================================
 
 import warnings
+from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -202,21 +203,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
     if sklearn_check_version("1.10"):
 
         def fit(self, X, y, sample_weight=None, **params):
-            if params:
-                # Routed metadata (e.g. for callbacks) is only consumed by scikit-learn.
-                patching_status = PatchingConditionsChain(
-                    f"sklearn.linear_model.{self.__class__.__name__}.fit"
-                )
-                patching_status.and_condition(
-                    False, "Metadata routing parameters are not supported."
-                )
-                patching_status.write_log()
-                if hasattr(self, "_onedal_estimator"):
-                    del self._onedal_estimator
-                return _sklearn_LogisticRegression.fit(
-                    self, X, y, sample_weight, **params
-                )
-            return self._fit(X, y, sample_weight)
+            return self._fit(X, y, sample_weight, **params)
 
     else:
 
@@ -224,26 +211,12 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             return self._fit(X, y, sample_weight)
 
     def _fit(
-        self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None
+        self,
+        X: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None,
+        **params: Any,
     ) -> "LogisticRegression":
-        """Fit through oneDAL when supported, otherwise through scikit-learn.
-
-        Parameters
-        ----------
-        X : array-like of shape (n_samples, n_features)
-            Training data.
-
-        y : array-like of shape (n_samples,)
-            Target values.
-
-        sample_weight : array-like of shape (n_samples,) or None
-            Sample weights.
-
-        Returns
-        -------
-        self : LogisticRegression
-            Fitted estimator.
-        """
         self._validate_params()
 
         if hasattr(self, "_onedal_estimator"):
@@ -258,6 +231,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             X,
             y,
             sample_weight,
+            **params,
         )
         return self
 
@@ -477,10 +451,10 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         self._onedal_gpu_initialize_estimator(override_solver=True)
         self._onedal_estimator._create_model(self.coef_, self.intercept_, xp)
 
-    def _onedal_fit(self, X, y, sample_weight=None, queue=None):
+    def _onedal_fit(self, X, y, sample_weight=None, queue=None, **params):
         if queue is None or queue.sycl_device.is_cpu:
             # TODO add array-api support for CPU
-            return self._onedal_cpu_fit(X, y, sample_weight)
+            return self._onedal_cpu_fit(X, y, sample_weight, **params)
         assert sample_weight is None
         # Mirrors sklearn's fit checks, which the GPU path bypasses
         if sklearn_check_version("1.10"):
@@ -675,6 +649,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         return raw
 
     fit.__doc__ = _sklearn_LogisticRegression.fit.__doc__
+    _fit.__doc__ = _sklearn_LogisticRegression.fit.__doc__
     predict.__doc__ = _sklearn_LogisticRegression.predict.__doc__
     predict_proba.__doc__ = _sklearn_LogisticRegression.predict_proba.__doc__
     predict_log_proba.__doc__ = _sklearn_LogisticRegression.predict_log_proba.__doc__
