@@ -17,6 +17,7 @@
 import warnings
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy.sparse import issparse
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression as _sklearn_LogisticRegression
@@ -198,7 +199,51 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
                 dtype=xp.int32,
             )
 
-    def fit(self, X, y, sample_weight=None):
+    if sklearn_check_version("1.10"):
+
+        def fit(self, X, y, sample_weight=None, **params):
+            if params:
+                # Routed metadata (e.g. for callbacks) is only consumed by scikit-learn.
+                patching_status = PatchingConditionsChain(
+                    f"sklearn.linear_model.{self.__class__.__name__}.fit"
+                )
+                patching_status.and_condition(
+                    False, "Metadata routing parameters are not supported."
+                )
+                patching_status.write_log()
+                if hasattr(self, "_onedal_estimator"):
+                    del self._onedal_estimator
+                return _sklearn_LogisticRegression.fit(
+                    self, X, y, sample_weight, **params
+                )
+            return self._fit(X, y, sample_weight)
+
+    else:
+
+        def fit(self, X, y, sample_weight=None):
+            return self._fit(X, y, sample_weight)
+
+    def _fit(
+        self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None
+    ) -> "LogisticRegression":
+        """Fit through oneDAL when supported, otherwise through scikit-learn.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, n_features)
+            Training data.
+
+        y : array-like of shape (n_samples,)
+            Target values.
+
+        sample_weight : array-like of shape (n_samples,) or None
+            Sample weights.
+
+        Returns
+        -------
+        self : LogisticRegression
+            Fitted estimator.
+        """
         self._validate_params()
 
         if hasattr(self, "_onedal_estimator"):
