@@ -160,11 +160,10 @@ class BaseSVM(oneDALEstimator):
     #   prediction functions cannot offload to scikit-learn when the object has
     #   a oneDAL estimator inside, regardless of the user settings in config contexts.
     # - The only exception to the point above is when the result has zero support
-    #   vectors from oneDAL side, which only happens in regression cases with sparse
-    #   data (with dense, oneDAL just errors out). In those cases, the resulting
-    #   oneDAL object is unusable as it errors out when trying to predict and lacks
-    #   the intercept, so those cases rely on scikit-learn for predictions, without
-    #   keeping any oneDAL object.
+    #   vectors from oneDAL side, which only happens in regression cases.
+    #   In those cases, the resulting oneDAL object is unusable as it errors out when
+    #   trying to predict and lacks the intercept, so those cases rely on scikit-learn
+    #   for predictions, without keeping any oneDAL object.
     # - But the reverse should be possible: oneDAL can be used to make predictions
     #   from a model created through scikit-learn.
     # - However, unlike other cases like linear models, making a oneDAL estimator
@@ -1161,25 +1160,33 @@ class BaseSVR(BaseSVM):
             # So far, this situation can only be encountered with sparse
             # support vectors, which in turn can only be encountered on CPU
             # with a numpy namespace, and only on SVR.
-            assert sp.issparse(self._support_vectors_internal)
             assert is_regressor(self)
             del self._onedal_estimator
-            self._support_vectors_internal = self._support_vectors_internal.astype(
-                np.float64
-            )
-            self._support_vectors_internal.indices = (
-                self._support_vectors_internal.indices.astype(np.int32)
-            )
-            self._support_vectors_internal.indptr = (
-                self._support_vectors_internal.indptr.astype(np.int32)
-            )
-            # Here scikit-learn would not produce a shape (1,0)
-            self._dual_coef_internal = self._dual_coef_internal.__class__(
-                (np.empty(0), np.empty(0, dtype=np.int32), np.zeros(2, dtype=np.int32)),
-                shape=(1, 0),
-            )
+            if self._sparse:
+                self._support_vectors_internal = self._support_vectors_internal.astype(
+                    np.float64
+                )
+                self._support_vectors_internal.indices = (
+                    self._support_vectors_internal.indices.astype(np.int32)
+                )
+                self._support_vectors_internal.indptr = (
+                    self._support_vectors_internal.indptr.astype(np.int32)
+                )
+                # Here scikit-learn would not produce a shape (1,0)
+                self._dual_coef_internal = self._dual_coef_internal.__class__(
+                    (
+                        np.empty(0),
+                        np.empty(0, dtype=np.int32),
+                        np.zeros(2, dtype=np.int32),
+                    ),
+                    shape=(1, 0),
+                )
+            else:
+                self._support_vectors_internal = np.empty((0, X.shape[1]))
+                self._dual_coef_internal = np.empty((1, 0))
             self._intercept_internal = self._intercept_internal.astype(np.float64)
             self._n_support = np.array([1, 0], dtype=np.int32)
+            self.support_ = np.asarray(self.support_, dtype=np.int32)
             self._probA = np.empty(0)
             self._probB = np.empty(0)
 

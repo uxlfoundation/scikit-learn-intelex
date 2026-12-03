@@ -722,27 +722,39 @@ def test_prediction_after_fallback_with_zero_support_vectors(
     np.testing.assert_almost_equal(pred, model.intercept_[0])
 
 
-# Adapted from a scikit-learn test
+# Adapted from scikit-learn tests
 @pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("sparse", [False, True])
 @pytest.mark.parametrize("dtype", [np.float64, np.float32])
-def test_prediction_with_zero_support_vectors_no_fit_fallback(dtype, with_array_api):
+def test_prediction_with_zero_support_vectors_no_fit_fallback(sparse, dtype):
     from sklearn.svm import SVR as _sklearn_SVR
 
     from sklearnex.svm import SVR
 
-    X = csr_class([[0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [0, 0, 0, 1]]).astype(dtype)
-    y = np.array([0.04, 0.04, 0.10, 0.16]).astype(dtype)
-    model = SVR(kernel="linear").fit(X, y)
+    if sparse:
+        X = csr_class([[0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [0, 0, 0, 1]]).astype(
+            dtype
+        )
+        y = np.array([0.04, 0.04, 0.10, 0.16]).astype(dtype)
+        model = SVR(kernel="linear")
+        model_sklearn = _sklearn_SVR(kernel="linear")
+    else:
+        X = np.zeros((20, 3)).astype(dtype)
+        y = np.ones(X.shape[0]).astype(dtype)
+        model = SVR()
+        model_sklearn = _sklearn_SVR()
+    model.fit(X, y)
+    model_sklearn.fit(X, y)
     assert model.support_vectors_.shape[0] == 0
 
-    model_sklearn = _sklearn_SVR(kernel="linear").fit(X, y)
     np.testing.assert_array_equal(
         model.support_vectors_.shape, model_sklearn.support_vectors_.shape
     )
     np.testing.assert_array_equal(model.dual_coef_.shape, model_sklearn.dual_coef_.shape)
     np.testing.assert_array_equal(model.n_support_.shape, model_sklearn.n_support_.shape)
     np.testing.assert_array_equal(model.intercept_.shape, model_sklearn.intercept_.shape)
-    np.testing.assert_array_equal(model.coef_.shape, model_sklearn.coef_.shape)
+    if hasattr(model_sklearn, "coef_"):
+        np.testing.assert_array_equal(model.coef_.shape, model_sklearn.coef_.shape)
 
     pred_sklearn = model_sklearn.predict(X)
     pred = model.predict(X)
