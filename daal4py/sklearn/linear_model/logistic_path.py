@@ -638,11 +638,11 @@ if sklearn_check_version("1.10"):
         intercept_scaling=1.0,
         random_state=None,
         check_input=True,
-        max_squared_sum=None,
         sample_weight=None,
         l1_ratio=0.0,
         n_threads=1,
         callback_ctx=None,
+        callback_params=None,
         estimator=None,
     ):
         return logistic_regression_path_dispatcher(
@@ -663,11 +663,11 @@ if sklearn_check_version("1.10"):
             intercept_scaling=intercept_scaling,
             random_state=random_state,
             check_input=check_input,
-            max_squared_sum=max_squared_sum,
             sample_weight=sample_weight,
             l1_ratio=l1_ratio,
             n_threads=n_threads,
             callback_ctx=callback_ctx,
+            callback_params=callback_params,
             estimator=estimator,
         )
 
@@ -688,11 +688,11 @@ if sklearn_check_version("1.10"):
         intercept_scaling=1.0,
         random_state=None,
         check_input=True,
-        max_squared_sum=None,
         sample_weight=None,
         l1_ratio=0.0,
         n_threads=1,
         callback_ctx=None,
+        callback_params=None,
         estimator=None,
     ):
         return logistic_regression_path_dispatcher(
@@ -713,11 +713,11 @@ if sklearn_check_version("1.10"):
             intercept_scaling=intercept_scaling,
             random_state=random_state,
             check_input=check_input,
-            max_squared_sum=max_squared_sum,
             sample_weight=sample_weight,
             l1_ratio=l1_ratio,
             n_threads=n_threads,
             callback_ctx=callback_ctx,
+            callback_params=callback_params,
             estimator=estimator,
         )
 
@@ -1048,6 +1048,7 @@ def logistic_regression_path_dispatcher(
     l1_ratio=None,
     n_threads=1,
     callback_ctx=None,
+    callback_params=None,
     estimator=None,
 ):
 
@@ -1107,11 +1108,11 @@ def logistic_regression_path_dispatcher(
                 intercept_scaling=intercept_scaling,
                 random_state=random_state,
                 check_input=check_input,
-                max_squared_sum=max_squared_sum,
                 sample_weight=sample_weight,
                 l1_ratio=l1_ratio,
                 n_threads=n_threads,
                 callback_ctx=callback_ctx,
+                callback_params=callback_params,
                 estimator=estimator,
             )
         elif sklearn_check_version("1.8"):
