@@ -31,7 +31,6 @@ from sklearn.utils.validation import check_array
 from daal4py.sklearn._n_jobs_support import control_n_jobs
 from daal4py.sklearn._utils import daal_check_version, is_sparse, sklearn_check_version
 from onedal._device_offload import _transfer_to_host
-from onedal.utils._array_api import _is_numpy_namespace
 
 from ..._device_offload import dispatch
 from ..._utils import PatchingConditionsChain
@@ -42,6 +41,9 @@ from ...utils._array_api import (
     get_namespace,
 )
 from ...utils.validation import assert_all_finite, validate_data
+
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import get_namespace_and_device, move_to
 
 # 'sklearn.cluster._hdbscan._tree.HIERARCHY_dtype', repeated so that a rename in
 # that private module breaks only 'dbscan_clustering', not the whole patching
@@ -103,7 +105,7 @@ def _onedal_metric(metric, metric_params, algorithm):
     Parameters
     ----------
     metric : str or callable
-        The ``metric`` parameter of the estimator.
+        The ``metric`` parameter of the estimator. Callables always fall back.
     metric_params : dict or None
         The ``metric_params`` parameter of the estimator.
     algorithm : str
@@ -180,6 +182,15 @@ def _non_finite_rows(X, xp):
     )
 
 
+def _move_like(indices, reference):
+    """Move host 'indices' to the namespace and device of 'reference'."""
+    if sklearn_check_version("1.9"):
+        xp, _, device = get_namespace_and_device(reference)
+        return move_to(indices, xp=xp, device=device)
+    xp, _ = get_namespace(reference)
+    return xp.asarray(indices, device=_device(reference))
+
+
 __all__ = []
 
 if daal_check_version((2026, "P", 300)):
@@ -198,11 +209,7 @@ if daal_check_version((2026, "P", 300)):
         def _onedal_fit(self, X, queue=None):
             # 'copy' has no effect on oneDAL, but scikit-learn's deprecation warning
             # for its default still applies
-            if (
-                sklearn_check_version("1.8")
-                and not sklearn_check_version("1.10")
-                and self.copy == "warn"
-            ):
+            if self.copy == "warn":
                 warnings.warn(
                     "The default value of `copy` will change from False to True in 1.10."
                     " Explicitly set a value for `copy` to silence this warning.",
@@ -228,7 +235,7 @@ if daal_check_version((2026, "P", 300)):
             non_finite = _non_finite_rows(X, xp)
             if non_finite is not None:
                 finite, infinite, missing = non_finite
-                X = xp.take(X, xp.asarray(finite, device=_device(X)), axis=0)
+                X = xp.take(X, _move_like(finite, X), axis=0)
 
             metric, degree = _onedal_metric(
                 self.metric, self.metric_params, self.algorithm
@@ -257,31 +264,23 @@ if daal_check_version((2026, "P", 300)):
                 "max_cluster_size": self.max_cluster_size or 0,
                 "store_centers": self.store_centers or "none",
             }
-            self._onedal_estimator = self._onedal_hdbscan(**onedal_params)
-            self._onedal_estimator.fit(X, queue=queue)
-
-            labels = self._onedal_estimator.labels_
-            # scikit-learn returns float64 for any input; float32 only where the
-            # device has no float64
-            float_dtype = _max_precision_float_dtype(xp, _device(X))
-            probabilities = xp.astype(
-                self._onedal_estimator.probabilities_, float_dtype, copy=False
-            )
+            onedal_estimator = self._onedal_hdbscan(**onedal_params)
+            onedal_estimator.fit(X, queue=queue)
 
             # scikit-learn returns empty centers when no cluster is found; 'empty_like'
             # allocates, so the estimator does not keep a view on 'X'
             if self.store_centers in ("centroid", "both"):
-                centroids = self._onedal_estimator.centroids_
-                if centroids is None:
-                    centroids = xp.empty_like(X[:0, :])
-                self.centroids_ = xp.astype(centroids, float_dtype, copy=False)
+                self.centroids_ = onedal_estimator.centroids_
+                if self.centroids_ is None:
+                    self.centroids_ = xp.empty_like(X[:0, :])
             if self.store_centers in ("medoid", "both"):
-                medoids = self._onedal_estimator.medoids_
-                if medoids is None:
-                    medoids = xp.empty_like(X[:0, :])
-                self.medoids_ = xp.astype(medoids, float_dtype, copy=False)
+                self.medoids_ = onedal_estimator.medoids_
+                if self.medoids_ is None:
+                    self.medoids_ = xp.empty_like(X[:0, :])
 
-            tree = _as_single_linkage_tree(self._onedal_estimator.single_linkage_tree_)
+            labels = onedal_estimator.labels_
+            probabilities = onedal_estimator.probabilities_
+            tree = _as_single_linkage_tree(onedal_estimator.single_linkage_tree_)
 
             if non_finite is None:
                 self.labels_ = xp.astype(labels, xp.int64)
@@ -300,8 +299,8 @@ if daal_check_version((2026, "P", 300)):
             order = np.concatenate([finite, infinite, missing])
             position = np.empty_like(order)
             position[order] = np.arange(n_samples)
+            position = _move_like(position, labels)
             dev = _device(labels)
-            position = xp.asarray(position, device=dev)
 
             def full(values, dtype, infinite_value, missing_value):
                 parts = [
@@ -395,10 +394,6 @@ if daal_check_version((2026, "P", 300)):
 
         def fit(self, X, y=None):
             self._validate_params()
-            # a fallback refit must not keep an earlier oneDAL fit
-            if hasattr(self, "_onedal_estimator"):
-                del self._onedal_estimator
-
             dispatch(
                 self,
                 "fit",
@@ -414,22 +409,18 @@ if daal_check_version((2026, "P", 300)):
         fit.__doc__ = _sklearn_HDBSCAN.fit.__doc__
 
         def dbscan_clustering(self, cut_distance, min_cluster_size=5):
-            # scikit-learn indexes 'labels_' with numpy masks, so device labels go
-            # through host and the result comes back to their namespace and device
-            xp, _ = get_namespace(self.labels_)
-            if _is_numpy_namespace(xp):
-                return super().dbscan_clustering(cut_distance, min_cluster_size)
+            # scikit-learn indexes 'labels_' with NumPy masks, so it runs on a host
+            # copy and returns NumPy, as other methods that fall back do
             host = copy(self)
             host.labels_ = _transfer_to_host(self.labels_)[1][0]
-            labels = _sklearn_HDBSCAN.dbscan_clustering(
+            return _sklearn_HDBSCAN.dbscan_clustering(
                 host, cut_distance, min_cluster_size
             )
-            return xp.asarray(labels, device=_device(self.labels_))
 
         dbscan_clustering.__doc__ = _sklearn_HDBSCAN.dbscan_clustering.__doc__
 
         def __sklearn_array_api_convert__(self, converter):
-            # the record-array dendrogram is left on host by the helper
-            return base_move_estimator_to(self, converter, ["_onedal_estimator"], None)[0]
+            # the helper leaves the record-array dendrogram on host
+            return base_move_estimator_to(self, converter, [], None)[0]
 
     __all__ += ["HDBSCAN"]

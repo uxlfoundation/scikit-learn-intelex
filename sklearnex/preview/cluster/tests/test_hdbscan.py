@@ -35,6 +35,30 @@ pytestmark = pytest.mark.skipif(
 
 _csr_array = sp.csr_array if hasattr(sp, "csr_array") else sp.csr_matrix
 
+# the estimators whose fit ran in oneDAL during the current test
+_OFFLOADED = []
+
+
+@pytest.fixture(autouse=True)
+def _record_onedal_fits(monkeypatch):
+    from sklearnex.preview.cluster import HDBSCAN
+
+    onedal_fit = HDBSCAN._onedal_fit
+
+    def record(self, *args, **kwargs):
+        _OFFLOADED.append(self)
+        return onedal_fit(self, *args, **kwargs)
+
+    monkeypatch.setattr(HDBSCAN, "_onedal_fit", record)
+    yield
+    _OFFLOADED.clear()
+
+
+def _offloaded(estimator):
+    """Whether oneDAL fitted 'estimator' in the current test."""
+    return any(fitted is estimator for fitted in _OFFLOADED)
+
+
 # Three tight groups, far apart and in different directions from the origin, so
 # that every supported metric, cosine included, has to recover exactly them.
 _GROUP_SIZE = 15
@@ -99,7 +123,7 @@ def test_sklearnex_import_hdbscan(dataframe, queue, dtype):
 
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X_df)
     assert "sklearnex" in hdbscan.__module__
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     assert_groups_found(hdbscan.labels_)
 
 
@@ -110,7 +134,7 @@ def test_hdbscan_centers_all_noise():
     X = _grouped_data()
     # a cluster has to hold every sample to be kept, which none of the groups does
     hdbscan = HDBSCAN(min_cluster_size=len(X), store_centers="both").fit(X)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     assert (_as_numpy(hdbscan.labels_) == -1).all()
 
     # oneDAL reports no centers at all here, while scikit-learn returns them empty
@@ -130,7 +154,7 @@ def test_hdbscan_probabilities(dataframe, queue, dtype):
         _grouped_data(dtype), sycl_queue=queue, target_df=dataframe
     )
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
 
     labels = _as_numpy(hdbscan.labels_)
     probabilities = _as_numpy(hdbscan.probabilities_)
@@ -169,7 +193,7 @@ def test_hdbscan_dbscan_clustering(dataframe, queue):
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
 
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
 
     # the groups are tighter than one unit across and tens of units apart, so a cut
     # anywhere in between has to recover exactly them, and a cut above everything
@@ -182,7 +206,10 @@ def test_hdbscan_dbscan_clustering(dataframe, queue):
 
     # nothing merges below the within-group spread, so every sample is on its own
     # and no component reaches 'min_cluster_size'
-    assert np.all(_as_numpy(hdbscan.dbscan_clustering(cut_distance=1e-6)) == -1)
+    single = hdbscan.dbscan_clustering(cut_distance=1e-6)
+    assert np.all(single == -1)
+    # scikit-learn computes the cut, so it comes back as NumPy for any input
+    assert isinstance(single, np.ndarray)
 
 
 @pytest.mark.allow_sklearn_fallback
@@ -191,7 +218,7 @@ def test_hdbscan_sparse_falls_back():
     from sklearnex.preview.cluster import HDBSCAN
 
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(_csr_array(_grouped_data()))
-    assert not hasattr(hdbscan, "_onedal_estimator")
+    assert not _offloaded(hdbscan)
     assert_groups_found(hdbscan.labels_)
 
 
@@ -279,16 +306,8 @@ def test_hdbscan_metric_params_match_sklearn(metric, metric_params, algorithm):
         assert not offloaded
         _assert_same_error(expected, result)
         return
-    assert hasattr(result, "_onedal_estimator") == offloaded
+    assert _offloaded(result) == offloaded
     _assert_same_partition(expected.labels_, result.labels_)
-
-
-def _float_dtype(queue):
-    """scikit-learn's float64, unless the device of 'queue' has no float64."""
-    device = getattr(queue, "sycl_device", None)
-    if device is not None and not device.has_aspect_fp64:
-        return np.float32
-    return np.float64
 
 
 def _non_finite_data(dtype=np.float64):
@@ -312,7 +331,7 @@ def test_hdbscan_non_finite_matches_sklearn(dataframe, queue, algorithm, dtype):
     expected, result = _fit_both(
         X_df, X, min_cluster_size=_MIN_CLUSTER_SIZE, algorithm=algorithm
     )
-    assert hasattr(result, "_onedal_estimator")
+    assert _offloaded(result)
 
     labels = _as_numpy(result.labels_)
     assert labels.dtype == expected.labels_.dtype
@@ -321,7 +340,7 @@ def test_hdbscan_non_finite_matches_sklearn(dataframe, queue, algorithm, dtype):
     _assert_same_partition(expected.labels_, labels)
 
     probabilities = _as_numpy(result.probabilities_)
-    assert probabilities.dtype == _float_dtype(queue)
+    assert probabilities.dtype == dtype
     assert_array_equal(np.isnan(probabilities), np.isnan(expected.probabilities_))
     # oneDAL computes in the dtype of the data, scikit-learn always in float64,
     # and the strengths are ratios of the small distances within the groups
@@ -368,7 +387,7 @@ def test_hdbscan_overflowing_row_sum(dataframe, queue, algorithm, non_finite):
         metric="chebyshev",
         algorithm=algorithm,
     )
-    assert hasattr(result, "_onedal_estimator")
+    assert _offloaded(result)
     labels = _as_numpy(result.labels_)
     assert labels[0] == (-2 if non_finite else -1)
     _assert_same_partition(expected.labels_, labels)
@@ -460,7 +479,7 @@ def test_hdbscan_alpha_matches_sklearn(dataframe, queue, algorithm, alpha, dtype
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     expected, result = _fit_both(X_df, X, algorithm=algorithm, alpha=alpha)
     unscaled = HDBSCAN(algorithm=algorithm, copy=False).fit(X_df)
-    assert hasattr(result, "_onedal_estimator")
+    assert _offloaded(result)
 
     rtol = (_RTOL_BRUTE if algorithm == "brute" else _RTOL)[dtype]
     _assert_same_hierarchy(
@@ -529,7 +548,7 @@ def test_hdbscan_cluster_selection_matches_sklearn(
     hdbscan = HDBSCAN(cluster_selection_method=cluster_selection_method, **params)
     hdbscan.fit(X_df)
     default = HDBSCAN(cluster_selection_method=cluster_selection_method).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
 
     labels = _as_numpy(hdbscan.labels_)
     assert _same_partition(_as_numpy(default.labels_), labels) != changes
@@ -563,7 +582,7 @@ def test_hdbscan_cluster_selection_epsilon(
         cluster_selection_epsilon=cluster_selection_epsilon,
     ).fit(X_df)
     default = HDBSCAN(cluster_selection_method=cluster_selection_method).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
 
     labels, default_labels = _as_numpy(hdbscan.labels_), _as_numpy(default.labels_)
     assert not _same_partition(default_labels, labels)
@@ -601,7 +620,7 @@ def test_hdbscan_leaf_size(dataframe, queue, algorithm, min_samples, dtype):
     ]
     reference = results[2]
     for hdbscan in [brute] + results:
-        assert hasattr(hdbscan, "_onedal_estimator")
+        assert _offloaded(hdbscan)
 
     for hdbscan in results:
         _assert_same_hierarchy(
@@ -667,7 +686,7 @@ def test_hdbscan_single_linkage_tree_structure(
     X = _hierarchy_data(dtype)
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     hdbscan = HDBSCAN(algorithm=algorithm, min_samples=min_samples).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
 
     tree = hdbscan._single_linkage_tree_
     assert tree.shape == (len(X) - 1,)
@@ -719,7 +738,7 @@ def test_hdbscan_hierarchy_matches_sklearn(
         algorithm=algorithm,
         min_samples=min_samples,
     )
-    assert hasattr(result, "_onedal_estimator")
+    assert _offloaded(result)
     single = dtype == np.float32
     _assert_same_hierarchy(
         expected._single_linkage_tree_,
@@ -774,7 +793,7 @@ def test_hdbscan_selection_on_own_tree(
         cluster_selection_method=cluster_selection_method,
         allow_single_cluster=allow_single_cluster,
     ).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     _assert_selection_matches(hdbscan, dtype)
 
 
@@ -784,7 +803,7 @@ def test_hdbscan_duplicates(algorithm, min_samples):
     """Repeated samples merge at distance zero, then as scikit-learn merges them."""
     X = np.repeat(_hierarchy_data()[::4], 3, axis=0)
     expected, result = _fit_both(X, algorithm=algorithm, min_samples=min_samples)
-    assert hasattr(result, "_onedal_estimator")
+    assert _offloaded(result)
 
     tree = result._single_linkage_tree_
     _assert_tree_structure(tree)
@@ -815,7 +834,7 @@ def test_hdbscan_few_samples(
         min_samples=min_samples,
         allow_single_cluster=allow_single_cluster,
     )
-    assert hasattr(result, "_onedal_estimator")
+    assert _offloaded(result)
     tree = result._single_linkage_tree_
     assert tree.shape == (n_samples - 1,)
     _assert_tree_structure(tree)
@@ -852,7 +871,7 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     def fit(data):
         data = _convert_to_dataframe(data, sycl_queue=queue, target_df=dataframe)
         hdbscan = HDBSCAN(algorithm=algorithm).fit(data)
-        assert hasattr(hdbscan, "_onedal_estimator")
+        assert _offloaded(hdbscan)
         return hdbscan
 
     result, finite_only = fit(X), fit(X[finite])
@@ -902,7 +921,7 @@ def test_hdbscan_centers_formulas(
         cluster_selection_method=cluster_selection_method,
         store_centers="both",
     ).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
 
     labels = _as_numpy(hdbscan.labels_)
     probabilities = _as_numpy(hdbscan.probabilities_)
@@ -941,7 +960,7 @@ def test_hdbscan_deterministic(dataframe, queue, algorithm, dtype):
         HDBSCAN(algorithm=algorithm, store_centers="both").fit(X_df) for _ in range(2)
     )
     for hdbscan in (first, second):
-        assert hasattr(hdbscan, "_onedal_estimator")
+        assert _offloaded(hdbscan)
     assert_array_equal(first._single_linkage_tree_, second._single_linkage_tree_)
     # TODO: add "medoids_" back once oneDAL picks the same medoid on every fit; on
     # the 4-vCPU AMD CI runners a float64 fit occasionally returns another member
@@ -961,9 +980,9 @@ def test_hdbscan_float32_matches_float64(algorithm):
         HDBSCAN(algorithm=algorithm).fit(X.astype(dtype))
         for dtype in (np.float32, np.float64)
     )
-    for hdbscan in (single, double):
-        assert hasattr(hdbscan, "_onedal_estimator")
-        assert hdbscan.probabilities_.dtype == np.float64
+    for hdbscan, dtype in ((single, np.float32), (double, np.float64)):
+        assert _offloaded(hdbscan)
+        assert hdbscan.probabilities_.dtype == dtype
         assert hdbscan._single_linkage_tree_["value"].dtype == np.float64
     _assert_same_hierarchy(
         double._single_linkage_tree_,
@@ -995,25 +1014,21 @@ def test_hdbscan_errors_match_sklearn(X, params):
     """Whatever scikit-learn rejects falls back, to raise scikit-learn's error."""
     expected, result = _fit_both(X, **params)
     _assert_same_error(expected, result)
-    assert not hasattr(result, "_onedal_estimator")
+    assert not _OFFLOADED
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_output_dtypes_match_sklearn(dtype):
-    """Every output is typed as scikit-learn's, float64 for float32 data too."""
+def test_hdbscan_output_dtypes(dtype):
+    """The floating-point outputs follow the data, the others are scikit-learn's."""
     X = _grouped_data(dtype)
     expected, result = _fit_both(
         X, min_cluster_size=_MIN_CLUSTER_SIZE, store_centers="both"
     )
-    assert hasattr(result, "_onedal_estimator")
-    for attribute in (
-        "labels_",
-        "probabilities_",
-        "centroids_",
-        "medoids_",
-        "_single_linkage_tree_",
-    ):
+    assert _offloaded(result)
+    for attribute in ("labels_", "_single_linkage_tree_"):
         assert getattr(result, attribute).dtype == getattr(expected, attribute).dtype
+    for attribute in ("probabilities_", "centroids_", "medoids_"):
+        assert getattr(result, attribute).dtype == dtype
     assert result._min_samples == expected._min_samples
     assert result._metric_params == expected._metric_params
 
@@ -1099,7 +1114,7 @@ if sklearn_check_version("1.9"):
         X_in = move_to(X, xp=xp_in, device=device_in)
 
         model = HDBSCAN(store_centers=store_centers, copy=True).fit(X_in)
-        assert hasattr(model, "_onedal_estimator")
+        assert _offloaded(model)
 
         xp_move, _, device_move = get_namespace_and_device(array_move_like)
         model_moved = move_estimator_to(model, xp=xp_move, device=device_move)
@@ -1115,18 +1130,17 @@ if sklearn_check_version("1.9"):
                 rtol=1e-6,
             )
 
-        # the dendrogram is a record array, it stays on the host, while the cut
-        # follows the namespace of 'labels_'
+        # the dendrogram is a record array, it stays on the host, and so does the
+        # cut scikit-learn computes from it
         assert isinstance(model_moved._single_linkage_tree_, np.ndarray)
         cut = model_moved.dbscan_clustering(0.5)
-        assert_same_namespace(cut, array_move_like)
-        assert_array_equal(_as_numpy(cut), _as_numpy(model.dbscan_clustering(0.5)))
+        assert isinstance(cut, np.ndarray)
+        assert_array_equal(cut, model.dbscan_clustering(0.5))
 
         attrs_orig = dir(model)
         attrs_moved = dir(model_moved)
         for attr in attrs_orig:
-            if attr != "_onedal_estimator":
-                assert attr in attrs_moved
+            assert attr in attrs_moved
 
     @pytest.mark.skipif(
         not sklearn_check_version("1.9"),
@@ -1145,15 +1159,15 @@ if sklearn_check_version("1.9"):
         X[0, 0] = np.inf
         X[1, 1] = np.nan
         model = HDBSCAN(copy=True).fit(_csr_array(X))
-        assert not hasattr(model, "_onedal_estimator")
+        assert not _offloaded(model)
 
         xp_move, _, device_move = get_namespace_and_device(array_move_like)
         model_moved = move_estimator_to(model, xp=xp_move, device=device_move)
 
         assert_same_namespace(model_moved.labels_, array_move_like)
         cut = model_moved.dbscan_clustering(0.5)
-        assert_same_namespace(cut, array_move_like)
-        assert_array_equal(_as_numpy(cut), _as_numpy(model.dbscan_clustering(0.5)))
+        assert isinstance(cut, np.ndarray)
+        assert_array_equal(cut, model.dbscan_clustering(0.5))
 
 
 # The shared suites skip the outputs of clusterers, so what array API users get back
@@ -1185,21 +1199,22 @@ def test_hdbscan_outputs_follow_input(dataframe, queue, dtype):
     params = dict(min_cluster_size=_MIN_CLUSTER_SIZE, store_centers="both")
 
     hdbscan = HDBSCAN(**params).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     labels = hdbscan.fit_predict(X_df)
     cut = hdbscan.dbscan_clustering(cut_distance=1.0)
     outputs = {
         "labels_": (hdbscan.labels_, np.int64),
         "fit_predict": (labels, np.int64),
-        "dbscan_clustering": (cut, np.int64),
-        "probabilities_": (hdbscan.probabilities_, _float_dtype(queue)),
-        "centroids_": (hdbscan.centroids_, _float_dtype(queue)),
-        "medoids_": (hdbscan.medoids_, _float_dtype(queue)),
+        "probabilities_": (hdbscan.probabilities_, dtype),
+        "centroids_": (hdbscan.centroids_, dtype),
+        "medoids_": (hdbscan.medoids_, dtype),
     }
     for name, (output, output_dtype) in outputs.items():
         assert_same_namespace(output, like)
         assert _as_numpy(output).dtype == output_dtype, name
+    # scikit-learn computes these on host
     assert isinstance(hdbscan._single_linkage_tree_, np.ndarray)
+    assert isinstance(cut, np.ndarray) and cut.dtype == np.int64
 
     # and the same values as a fit on NumPy data
     reference = HDBSCAN(**params).fit(X)
@@ -1232,16 +1247,16 @@ def test_hdbscan_non_finite_outputs_follow_input(dataframe, queue, dtype):
     params = dict(min_cluster_size=_MIN_CLUSTER_SIZE)
 
     hdbscan = HDBSCAN(**params).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     cut = hdbscan.dbscan_clustering(cut_distance=1.0)
     # scikit-learn gives int32 labels when some rows are not finite
     for output, output_dtype in (
         (hdbscan.labels_, np.int32),
-        (hdbscan.probabilities_, _float_dtype(queue)),
-        (cut, np.int64),
+        (hdbscan.probabilities_, dtype),
     ):
         assert_same_namespace(output, like)
         assert _as_numpy(output).dtype == output_dtype
+    assert isinstance(cut, np.ndarray) and cut.dtype == np.int64
 
     reference = HDBSCAN(**params).fit(X)
     _assert_same_partition(reference.labels_, hdbscan.labels_)
@@ -1268,7 +1283,7 @@ def test_hdbscan_fallback_with_array_api_input(dataframe, queue, with_array_api)
     params = dict(min_cluster_size=_MIN_CLUSTER_SIZE, metric="braycurtis")
 
     hdbscan = HDBSCAN(**params).fit(X_df)
-    assert not hasattr(hdbscan, "_onedal_estimator")
+    assert not _offloaded(hdbscan)
     expected = _sklearn_HDBSCAN(**params).fit(X)
     for output in (
         hdbscan.labels_,
@@ -1322,7 +1337,7 @@ def test_hdbscan_does_not_modify_input(dataframe, queue, non_finite):
         X_df.setflags(write=False)
 
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE, copy=False).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     assert_array_equal(_as_numpy(X_df), X)
 
 
@@ -1335,7 +1350,7 @@ def test_hdbscan_integer_input(dataframe, queue):
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
 
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
+    assert _offloaded(hdbscan)
     assert _as_numpy(hdbscan.probabilities_).dtype == np.float64
     reference = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X.astype(np.float64))
     _assert_same_partition(reference.labels_, hdbscan.labels_)
@@ -1361,10 +1376,9 @@ def test_hdbscan_fits_on_two_devices():
             dpnp.asarray(X, device="gpu")
         )
         on_host = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X)
-        assert on_gpu.labels_.sycl_device.is_gpu
         assert isinstance(on_host.labels_, np.ndarray)
         # the GPU fit keeps its device after another fit ran on host
+        assert on_gpu.labels_.sycl_device.is_gpu
         cut = on_gpu.dbscan_clustering(cut_distance=1.0)
-    assert cut.sycl_device.is_gpu
     _assert_same_partition(on_host.labels_, on_gpu.labels_)
     _assert_same_partition(on_host.dbscan_clustering(cut_distance=1.0), cut)

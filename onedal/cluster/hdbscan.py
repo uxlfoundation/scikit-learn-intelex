@@ -19,8 +19,6 @@ from .._device_offload import supports_queue
 from ..common._backend import bind_default_backend
 from ..datatypes import from_table, to_table
 
-# the backend submodule is compiled out below oneDAL 2026.3, and
-# 'bind_default_backend' resolves it when the class body runs
 if onedal_check_version(2026, 3, 0):
 
     class HDBSCAN:
