@@ -1183,7 +1183,10 @@ class BaseSVR(BaseSVM):
                 self._support_vectors_internal = np.empty((0, X.shape[1]))
                 self._dual_coef_internal = np.empty((1, 0))
             self._intercept_internal = self._intercept_internal.astype(np.float64)
-            self._n_support = np.array([1, 0], dtype=np.int32)
+            if self._sparse:
+                self._n_support = np.array([1, 0], dtype=np.int32)
+            else:
+                self._n_support = np.array([0, 0], dtype=np.int32)
             self.support_ = np.asarray(self.support_, dtype=np.int32)
             self._probA = np.empty(0)
             self._probB = np.empty(0)
