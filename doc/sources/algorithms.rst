@@ -240,14 +240,7 @@ Clustering
        - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
        - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
        - ``metric_params`` with keys other than ``p``
-       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples
-
-       The clusters are the same as |sklearn|'s, but they are not necessarily
-       numbered in the same order, so ``labels_`` and the centers come back
-       permuted with respect to |sklearn|'s.
-
-       Fits that fall back to |sklearn| run on CPU and return NumPy arrays when
-       using array API inputs. ``_single_linkage_tree_`` is always a NumPy array on host.
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
 
        Estimator is **only** available in :doc:`preview mode <preview>`.
      - Only dense data is supported
@@ -574,14 +567,7 @@ Clustering
        - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
        - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
        - ``metric_params`` with keys other than ``p``
-       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples
-
-       The clusters are the same as |sklearn|'s, but they are not necessarily
-       numbered in the same order, so ``labels_`` and the centers come back
-       permuted with respect to |sklearn|'s.
-
-       Fits that fall back to |sklearn| run on CPU and return NumPy arrays when
-       using array API inputs. ``_single_linkage_tree_`` is always a NumPy array on host.
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
 
        Estimator is **only** available in :doc:`preview mode <preview>`.
      - Only dense data is supported

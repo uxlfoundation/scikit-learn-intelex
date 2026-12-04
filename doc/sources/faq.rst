@@ -54,6 +54,8 @@ When it comes to procedures that employ random numbers (such as :func:`sklearn.m
 
 Additionally, some algorithms might have methodological differences that yield slightly different results - for instance, forest ensembles (such as :obj:`sklearn.ensemble.RandomForestClassifier`) use the histogram method (i.e. features are binned) for calculating splits, which might not always produce the same result on average as the sorted-indices method used by |sklearn|, but should result in observing very similar numbers in cross-validated metrics such as :obj:`~sklearn.metrics.roc_auc_score` or :obj:`~sklearn.metrics.r2_score`.
 
+Clustering algorithms (such as :obj:`sklearn.cluster.HDBSCAN`) might number the clusters they find in a different order than |sklearn|, so that attributes like ``labels_`` and cluster centers come back permuted. When there are ties in distances between points, they might also be broken differently, which can lead to some points being assigned to different clusters.
+
 What makes the |sklearnex| faster?
 ----------------------------------
 
