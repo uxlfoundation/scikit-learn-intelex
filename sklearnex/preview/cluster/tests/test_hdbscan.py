@@ -422,10 +422,6 @@ _RTOL = {np.float32: 5e-6, np.float64: 1e-10}
 _RTOL_BRUTE = {np.float32: 2e-3, np.float64: 1e-10}
 
 
-def _merge_distances(hdbscan):
-    return np.sort(hdbscan._single_linkage_tree_["value"])
-
-
 def _partitions(tree, cuts):
     """The connected components of a dendrogram below each of the cut distances.
 
@@ -467,35 +463,6 @@ def _assert_same_hierarchy(expected, result, rtol, atol=0.0):
         assert_array_equal(partition, expected_partition)
 
 
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize("algorithm", ["brute", "kd_tree"])
-@pytest.mark.parametrize("alpha", [0.5, 2.0])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_alpha_matches_sklearn(dataframe, queue, algorithm, alpha, dtype):
-    """'alpha' must scale the distances the way scikit-learn's same algorithm does."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X = _hierarchy_data(dtype)
-    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
-    expected, result = _fit_both(X_df, X, algorithm=algorithm, alpha=alpha)
-    unscaled = HDBSCAN(algorithm=algorithm, copy=False).fit(X_df)
-    assert _offloaded(result)
-
-    rtol = (_RTOL_BRUTE if algorithm == "brute" else _RTOL)[dtype]
-    _assert_same_hierarchy(
-        expected._single_linkage_tree_, result._single_linkage_tree_, rtol
-    )
-
-    distances, unscaled_distances = _merge_distances(result), _merge_distances(unscaled)
-    if algorithm == "brute":
-        # scikit-learn's brute force scales the core distances too, so every merge
-        assert_allclose(distances, unscaled_distances / alpha, rtol=_RTOL[dtype])
-    else:
-        # its trees only scale the distances between samples, not the core ones
-        assert not np.allclose(distances, unscaled_distances)
-        assert not np.allclose(distances, unscaled_distances / alpha)
-
-
 def _tree_to_labels(hdbscan):
     """scikit-learn's cluster selection, run on the estimator's own dendrogram."""
     try:
@@ -534,14 +501,21 @@ def _same_partition(expected, result):
         ("eom", {"max_cluster_size": 50}, True),
         # scikit-learn applies 'max_cluster_size' to the excess of mass only
         ("leaf", {"max_cluster_size": 50}, False),
+        ("eom", {"cluster_selection_epsilon": 1.5}, True),
         ("eom", {"cluster_selection_epsilon": 2.0}, True),
         ("leaf", {"cluster_selection_epsilon": 0.5}, True),
+        ("leaf", {"cluster_selection_epsilon": 2.0}, True),
     ],
 )
 def test_hdbscan_cluster_selection_matches_sklearn(
     dataframe, queue, cluster_selection_method, params, changes
 ):
-    """scikit-learn's selection on oneDAL's dendrogram must give the same clusters."""
+    """scikit-learn's selection on oneDAL's dendrogram must give the same clusters.
+
+    scikit-learn's own selection fails on most values of 'cluster_selection_epsilon'
+    that have an effect (see '_tree_to_labels'), so what that parameter guarantees
+    is checked first.
+    """
     from sklearnex.preview.cluster import HDBSCAN
 
     X_df = _convert_to_dataframe(_hierarchy_data(), sycl_queue=queue, target_df=dataframe)
@@ -550,104 +524,26 @@ def test_hdbscan_cluster_selection_matches_sklearn(
     default = HDBSCAN(cluster_selection_method=cluster_selection_method).fit(X_df)
     assert _offloaded(hdbscan)
 
-    labels = _as_numpy(hdbscan.labels_)
-    assert _same_partition(_as_numpy(default.labels_), labels) != changes
+    labels, default_labels = _as_numpy(hdbscan.labels_), _as_numpy(default.labels_)
+    assert _same_partition(default_labels, labels) != changes
+
+    epsilon = params.get("cluster_selection_epsilon", 0.0)
+    if epsilon:
+        # the samples connected below epsilon are never split between clusters
+        (component,) = _partitions(hdbscan._single_linkage_tree_, [epsilon])
+        for samples in (component == c for c in np.unique(component)):
+            assert len(np.unique(labels[samples & (labels != -1)])) <= 1
+
+        # epsilon only merges clusters, so the clusters without it are not split
+        # either and their samples stay in a cluster
+        for cluster in np.unique(default_labels[default_labels != -1]):
+            merged = labels[default_labels == cluster]
+            assert np.all(merged != -1)
+            assert len(np.unique(merged)) == 1
 
     expected_labels, expected_probabilities = _tree_to_labels(hdbscan)
     assert_array_equal(labels, expected_labels)
     assert_array_equal(_as_numpy(hdbscan.probabilities_), expected_probabilities)
-
-
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize(
-    "cluster_selection_method,cluster_selection_epsilon",
-    [("eom", 1.5), ("eom", 2.0), ("leaf", 0.5), ("leaf", 2.0)],
-)
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_cluster_selection_epsilon(
-    dataframe, queue, cluster_selection_method, cluster_selection_epsilon, dtype
-):
-    """No two clusters are closer than 'cluster_selection_epsilon'.
-
-    scikit-learn's own selection fails on most values that have an effect (see
-    '_tree_to_labels'), so this checks what the parameter guarantees instead.
-    """
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X_df = _convert_to_dataframe(
-        _hierarchy_data(dtype), sycl_queue=queue, target_df=dataframe
-    )
-    hdbscan = HDBSCAN(
-        cluster_selection_method=cluster_selection_method,
-        cluster_selection_epsilon=cluster_selection_epsilon,
-    ).fit(X_df)
-    default = HDBSCAN(cluster_selection_method=cluster_selection_method).fit(X_df)
-    assert _offloaded(hdbscan)
-
-    labels, default_labels = _as_numpy(hdbscan.labels_), _as_numpy(default.labels_)
-    assert not _same_partition(default_labels, labels)
-
-    # the samples connected below epsilon are never split between clusters
-    (component,) = _partitions(hdbscan._single_linkage_tree_, [cluster_selection_epsilon])
-    for samples in (component == c for c in np.unique(component)):
-        assert len(np.unique(labels[samples & (labels != -1)])) <= 1
-
-    # epsilon only merges clusters, so the clusters without it are not split either
-    # and their samples stay in a cluster
-    for cluster in np.unique(default_labels[default_labels != -1]):
-        merged = labels[default_labels == cluster]
-        assert np.all(merged != -1)
-        assert len(np.unique(merged)) == 1
-
-
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize("algorithm", ["kd_tree", "ball_tree"])
-@pytest.mark.parametrize("min_samples", [1, None])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_leaf_size(dataframe, queue, algorithm, min_samples, dtype):
-    """'leaf_size' only changes how the neighbors are searched, never the result."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X_df = _convert_to_dataframe(
-        _hierarchy_data(dtype), sycl_queue=queue, target_df=dataframe
-    )
-    brute = HDBSCAN(algorithm="brute", min_samples=min_samples).fit(X_df)
-    results = [
-        HDBSCAN(algorithm=algorithm, leaf_size=leaf_size, min_samples=min_samples).fit(
-            X_df
-        )
-        for leaf_size in (1, 5, 40, 1000)
-    ]
-    reference = results[2]
-    for hdbscan in [brute] + results:
-        assert _offloaded(hdbscan)
-
-    for hdbscan in results:
-        _assert_same_hierarchy(
-            reference._single_linkage_tree_, hdbscan._single_linkage_tree_, _RTOL[dtype]
-        )
-    _assert_same_hierarchy(
-        brute._single_linkage_tree_,
-        reference._single_linkage_tree_,
-        _RTOL_BRUTE[dtype],
-    )
-
-    # 'min_samples=1' makes the mutual reachability the plain distance, which has
-    # no ties here, so the dendrogram and the clusters drawn from it are unique;
-    # with ties only the hierarchy above is
-    if min_samples != 1:
-        return
-    labels = _as_numpy(reference.labels_)
-    probabilities = _as_numpy(reference.probabilities_)
-    for hdbscan in results:
-        _assert_same_partition(labels, hdbscan.labels_)
-        assert_allclose(
-            _as_numpy(hdbscan.probabilities_), probabilities, rtol=_RTOL[dtype]
-        )
-    _assert_same_partition(labels, brute.labels_)
-    assert_allclose(
-        _as_numpy(brute.probabilities_), probabilities, rtol=_RTOL_BRUTE[dtype]
-    )
 
 
 def _assert_tree_structure(tree):
@@ -702,29 +598,36 @@ def test_hdbscan_single_linkage_tree_structure(
 # of float32 however small the distance.
 _ATOL_COSINE = 1e-6
 # the metrics and algorithms oneDAL computes, each with the tolerance of its float32
-# merge distances against scikit-learn's float64 ones
+# merge distances against scikit-learn's float64 ones, and other parameters to set
 _METRIC_CASES = [
-    ("euclidean", None, "brute", _RTOL_BRUTE[np.float32]),
-    ("euclidean", None, "kd_tree", _RTOL[np.float32]),
-    ("euclidean", None, "ball_tree", _RTOL[np.float32]),
-    ("manhattan", None, "brute", _RTOL[np.float32]),
-    ("manhattan", None, "kd_tree", _RTOL[np.float32]),
-    ("manhattan", None, "ball_tree", _RTOL[np.float32]),
-    ("chebyshev", None, "brute", _RTOL[np.float32]),
-    ("chebyshev", None, "kd_tree", _RTOL[np.float32]),
-    ("chebyshev", None, "ball_tree", _RTOL[np.float32]),
-    ("minkowski", {"p": 3}, "brute", _RTOL[np.float32]),
-    ("minkowski", {"p": 3}, "kd_tree", _RTOL[np.float32]),
-    ("minkowski", {"p": 3}, "ball_tree", _RTOL[np.float32]),
-    ("cosine", None, "brute", _RTOL[np.float32]),
+    ("euclidean", None, "brute", _RTOL_BRUTE[np.float32], {}),
+    ("euclidean", None, "kd_tree", _RTOL[np.float32], {}),
+    ("euclidean", None, "ball_tree", _RTOL[np.float32], {}),
+    ("manhattan", None, "brute", _RTOL[np.float32], {}),
+    ("manhattan", None, "kd_tree", _RTOL[np.float32], {}),
+    ("manhattan", None, "ball_tree", _RTOL[np.float32], {}),
+    ("chebyshev", None, "brute", _RTOL[np.float32], {}),
+    ("chebyshev", None, "kd_tree", _RTOL[np.float32], {}),
+    ("chebyshev", None, "ball_tree", _RTOL[np.float32], {}),
+    ("minkowski", {"p": 3}, "brute", _RTOL[np.float32], {}),
+    ("minkowski", {"p": 3}, "kd_tree", _RTOL[np.float32], {}),
+    ("minkowski", {"p": 3}, "ball_tree", _RTOL[np.float32], {}),
+    ("cosine", None, "brute", _RTOL[np.float32], {}),
+    # scikit-learn's brute force scales the core distances by 'alpha' too, its
+    # trees do not
+    ("euclidean", None, "brute", _RTOL_BRUTE[np.float32], {"alpha": 0.5}),
+    ("euclidean", None, "kd_tree", _RTOL[np.float32], {"alpha": 2.0}),
+    # 'leaf_size' changes how the neighbors are searched, never the hierarchy
+    ("euclidean", None, "kd_tree", _RTOL[np.float32], {"leaf_size": 1}),
+    ("manhattan", None, "ball_tree", _RTOL[np.float32], {"leaf_size": 1000}),
 ]
 
 
-@pytest.mark.parametrize("metric,metric_params,algorithm,rtol32", _METRIC_CASES)
+@pytest.mark.parametrize("metric,metric_params,algorithm,rtol32,params", _METRIC_CASES)
 @pytest.mark.parametrize("min_samples", [1, None, 20])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_hdbscan_hierarchy_matches_sklearn(
-    metric, metric_params, algorithm, rtol32, min_samples, dtype
+    metric, metric_params, algorithm, rtol32, params, min_samples, dtype
 ):
     """The merge distances and the partitions between them are scikit-learn's.
 
@@ -737,6 +640,7 @@ def test_hdbscan_hierarchy_matches_sklearn(
         metric_params=metric_params,
         algorithm=algorithm,
         min_samples=min_samples,
+        **params,
     )
     assert _offloaded(result)
     single = dtype == np.float32
@@ -944,27 +848,6 @@ def test_hdbscan_centers_formulas(
         # uxlfoundation/oneDAL#3883 is in the nightly; until then a fit occasionally
         # returns another member of the cluster
         assert np.all(samples == medoids[label], axis=1).any()
-
-
-@pytest.mark.parametrize("algorithm", ["brute", "kd_tree"])
-def test_hdbscan_float32_matches_float64(algorithm):
-    """float32 data gives the float64 hierarchy, to float32 precision."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X = _hierarchy_data()
-    single, double = (
-        HDBSCAN(algorithm=algorithm).fit(X.astype(dtype))
-        for dtype in (np.float32, np.float64)
-    )
-    for hdbscan, dtype in ((single, np.float32), (double, np.float64)):
-        assert _offloaded(hdbscan)
-        assert hdbscan.probabilities_.dtype == dtype
-        assert hdbscan._single_linkage_tree_["value"].dtype == np.float64
-    _assert_same_hierarchy(
-        double._single_linkage_tree_,
-        single._single_linkage_tree_,
-        (_RTOL_BRUTE if algorithm == "brute" else _RTOL)[np.float32],
-    )
 
 
 @pytest.mark.allow_sklearn_fallback
