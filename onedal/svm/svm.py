@@ -204,7 +204,10 @@ class BaseSVM(ABC):
 
         if self._onedal_model is None:
             self._create_model(
-                self.support_vectors_, self.dual_coef_, self.intercept_, self.support_
+                self.support_vectors_,
+                self.dual_coef_,
+                self.intercept_,
+                getattr(self, "n_support_per_class_", None),
             )
 
         params = self._get_onedal_params(X)

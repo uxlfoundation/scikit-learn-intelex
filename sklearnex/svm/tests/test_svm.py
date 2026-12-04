@@ -774,6 +774,49 @@ def test_prediction_with_zero_support_vectors_no_fit_fallback(sparse, dtype):
         np.testing.assert_almost_equal(pred_moved, pred_sklearn)
 
 
+# Note: multi-class is not tested here because the impact of changing the
+# intercepts is not so easily predictable.
+@pytest.mark.parametrize("sparse", [False, True])
+@pytest.mark.parametrize("kernel", ["rbf", "linear"])
+@pytest.mark.parametrize("estimator", ["SVC", "NuSVC", "SVR", "NuSVR"])
+def test_prediction_after_attribute_reassignment(sparse, kernel, estimator):
+    from sklearn.datasets import make_classification, make_regression
+
+    from sklearnex import svm
+
+    if estimator.endswith("C"):
+        X, y = make_classification(
+            n_samples=50,
+            n_features=4,
+            n_classes=2,
+            n_clusters_per_class=1,
+            random_state=123,
+        )
+    else:
+        X, y = make_regression(n_samples=50, n_features=4, random_state=123)
+    if sparse:
+        X = csr_class(X)
+
+    model = getattr(svm, estimator)(kernel=kernel).fit(X, y)
+    if estimator.endswith("R"):
+        pred_orig = model.predict(X)
+    else:
+        pred_orig = model.decision_function(X)
+    model.intercept_ += 1.0
+
+    model_ser = pickle.loads(pickle.dumps(model))
+
+    if estimator.endswith("R"):
+        pred_plus1 = model.predict(X)
+        pred_plus1_deser = model_ser.predict(X)
+    else:
+        pred_plus1 = model.decision_function(X)
+        pred_plus1_deser = model_ser.decision_function(X)
+
+    np.testing.assert_almost_equal(pred_plus1, pred_orig + 1)
+    np.testing.assert_almost_equal(pred_plus1_deser, pred_orig + 1)
+
+
 @pytest.mark.allow_sklearn_fallback
 @pytest.mark.skipif(
     not sklearn_check_version("1.9"),
