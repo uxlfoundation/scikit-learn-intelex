@@ -44,7 +44,7 @@ _METRIC_ALIASES = {
     "cosine": "cosine",
 }
 
-# the degrees for which the Minkowski distance is one of the dedicated metrics
+# oneDAL rejects an infinite degree and runs any other through 'pow'
 _MINKOWSKI_DEGREES = {1: "manhattan", 2: "euclidean", math.inf: "chebyshev"}
 
 # oneDAL computes only the euclidean distance before 2026.3

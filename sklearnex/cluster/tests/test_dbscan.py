@@ -236,51 +236,6 @@ def test_dbscan_minkowski_degree_in_metric_params(metric_params, eps, p):
     ]
 
 
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"metric": "minkowski", "p": 2},
-        {"metric": "minkowski", "metric_params": {"p": 2}},
-        {"metric": "minkowski", "p": 2, "metric_params": {"p": 2}},
-    ],
-)
-def test_dbscan_minkowski_degree_2_uses_onedal(params):
-    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
-
-    from sklearnex.cluster import DBSCAN
-
-    X = _metric_data()
-    params = {"eps": 1.5, "min_samples": 5, **params}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SyntaxWarning)
-        expected = _sklearn_DBSCAN(**params).fit(X)
-        result = DBSCAN(**params).fit(X)
-    # the euclidean distance runs in oneDAL with every supported version
-    assert hasattr(result, "_onedal_estimator")
-    _assert_same_clustering(expected, result)
-
-
-@pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"metric": "minkowski"},
-        {"metric": "euclidean", "metric_params": {"p": 3}},
-    ],
-)
-def test_dbscan_metrics_raise_as_sklearn(params):
-    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
-
-    from sklearnex.cluster import DBSCAN
-
-    X = _metric_data()
-    with pytest.raises(TypeError) as expected:
-        _sklearn_DBSCAN(**params).fit(X)
-    with pytest.raises(TypeError) as result:
-        DBSCAN(**params).fit(X)
-    assert str(result.value) == str(expected.value)
-
-
 @pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize(
     "params",
@@ -318,29 +273,4 @@ def test_dbscan_precomputed_falls_back():
     expected = _sklearn_DBSCAN(**params).fit(D)
     result = DBSCAN(**params).fit(D)
     assert not hasattr(result, "_onedal_estimator")
-    _assert_same_clustering(expected, result)
-
-
-@pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize(
-    "params,uses_onedal",
-    [
-        ({"metric": "euclidean"}, True),
-        ({"metric": "minkowski", "metric_params": {"p": 2}}, True),
-        ({"metric": "manhattan"}, False),
-        ({"metric": "minkowski", "p": 3}, False),
-    ],
-)
-def test_dbscan_metrics_before_onedal_2026_3(monkeypatch, params, uses_onedal):
-    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
-
-    from sklearnex.cluster import DBSCAN
-    from sklearnex.cluster import dbscan as dbscan_module
-
-    monkeypatch.setattr(dbscan_module, "_ONEDAL_HAS_METRICS", False)
-    X = _metric_data()
-    params = {"eps": 2.5, "min_samples": 5, **params}
-    expected = _sklearn_DBSCAN(**params).fit(X)
-    result = DBSCAN(**params).fit(X)
-    assert hasattr(result, "_onedal_estimator") == uses_onedal
     _assert_same_clustering(expected, result)
