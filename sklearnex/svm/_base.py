@@ -551,28 +551,25 @@ class BaseSVM(oneDALEstimator):
         out, is_fitted, is_supported_device = base_move_estimator_to(
             self, converter, ["_onedal_estimator"], "_support_vectors_internal"
         )
+        if (not is_fitted) or (not is_supported_device):
+            return out
 
         with QM.manage_global_queue(None, out._support_vectors_internal) as queue:
             is_cpu = queue is None or queue.sycl_device.is_cpu
         # Note: at the moment, there is GPU support only for binary SVC with
         # dense data, but if that changes in the future, this block will need
         # to be revisited.
-        if (
-            is_fitted
-            and is_supported_device
-            and out._support_vectors_internal.shape[0]
-            and (
-                (
-                    not sp.issparse(out._support_vectors_internal)
-                    and out._is_binary_classifier()
-                    and isinstance(self, _sklearn_SVC)
-                )
-                or (
-                    is_cpu
-                    and (
-                        not out._is_multi_class_classifier()
-                        or daal_check_version((2026, "P", 300))
-                    )
+        if out._support_vectors_internal.shape[0] and (
+            (
+                not sp.issparse(out._support_vectors_internal)
+                and out._is_binary_classifier()
+                and isinstance(self, _sklearn_SVC)
+            )
+            or (
+                is_cpu
+                and (
+                    not out._is_multi_class_classifier()
+                    or daal_check_version((2026, "P", 300))
                 )
             )
         ):
