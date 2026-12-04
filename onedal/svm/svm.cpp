@@ -199,12 +199,12 @@ void init_model(py::module_& m) {
                          &model_t::get_second_class_response,
                          class_2_setter);
 #if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260300
-        cls.def_property("class_count",
-                         &model_t::template get_class_count<>,
-                         &model_t::template set_class_count<>);
-        cls.def_property("n_support_per_class",
-                         &model_t::template get_n_support_per_class<>,
-                         &model_t::template set_n_support_per_class<>);
+        auto class_count_getter = &model_t::template get_class_count<>;
+        auto class_count_setter = &model_t::template set_class_count<>;
+        auto n_support_getter = &model_t::template get_n_support_per_class<>;
+        auto n_support_setter = &model_t::template set_n_support_per_class<>;
+        cls.def_property("class_count", class_count_getter, class_count_setter);
+        cls.def_property("n_support_per_class", n_support_getter, n_support_setter);
 #endif
     }
 }
