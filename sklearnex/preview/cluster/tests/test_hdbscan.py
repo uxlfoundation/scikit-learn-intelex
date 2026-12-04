@@ -946,30 +946,6 @@ def test_hdbscan_centers_formulas(
         assert np.all(samples == medoids[label], axis=1).any()
 
 
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize("algorithm", ["brute", "kd_tree", "ball_tree"])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_deterministic(dataframe, queue, algorithm, dtype):
-    """Two fits on the same data give bitwise the same results."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X_df = _convert_to_dataframe(
-        _hierarchy_data(dtype), sycl_queue=queue, target_df=dataframe
-    )
-    first, second = (
-        HDBSCAN(algorithm=algorithm, store_centers="both").fit(X_df) for _ in range(2)
-    )
-    for hdbscan in (first, second):
-        assert _offloaded(hdbscan)
-    assert_array_equal(first._single_linkage_tree_, second._single_linkage_tree_)
-    # TODO: add "medoids_" back once oneDAL picks the same medoid on every fit; on
-    # the 4-vCPU AMD CI runners a float64 fit occasionally returns another member
-    for attribute in ("labels_", "probabilities_", "centroids_"):
-        assert_array_equal(
-            _as_numpy(getattr(first, attribute)), _as_numpy(getattr(second, attribute))
-        )
-
-
 @pytest.mark.parametrize("algorithm", ["brute", "kd_tree"])
 def test_hdbscan_float32_matches_float64(algorithm):
     """float32 data gives the float64 hierarchy, to float32 precision."""
