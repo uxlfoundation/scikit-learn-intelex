@@ -15,6 +15,7 @@
 # ===============================================================================
 
 import warnings
+from functools import partial
 
 import numpy as np
 from scipy.sparse import issparse
@@ -22,6 +23,7 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression as _sklearn_LogisticRegression
 from sklearn.metrics import accuracy_score
 from sklearn.utils._array_api import get_namespace
+from sklearn.utils._metadata_requests import _raise_for_params
 from sklearn.utils.multiclass import type_of_target
 from sklearn.utils.validation import _num_samples, check_is_fitted
 
@@ -198,23 +200,48 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
                 dtype=xp.int32,
             )
 
-    def fit(self, X, y, sample_weight=None):
-        self._validate_params()
+    if sklearn_check_version("1.10"):
 
-        if hasattr(self, "_onedal_estimator"):
-            del self._onedal_estimator
-        dispatch(
-            self,
-            "fit",
-            {
-                "onedal": self.__class__._onedal_fit,
-                "sklearn": _sklearn_LogisticRegression.fit,
-            },
-            X,
-            y,
-            sample_weight,
-        )
-        return self
+        def fit(self, X, y, sample_weight=None, **params):
+            # The GPU path skips scikit-learn's fit, which does this check.
+            _raise_for_params(params, self, "fit")
+            self._validate_params()
+
+            if hasattr(self, "_onedal_estimator"):
+                del self._onedal_estimator
+            # Bound to the branches so param names can't clash with dispatch's.
+            dispatch(
+                self,
+                "fit",
+                {
+                    "onedal": partial(self.__class__._onedal_fit, fit_params=params),
+                    "sklearn": partial(_sklearn_LogisticRegression.fit, **params),
+                },
+                X,
+                y,
+                sample_weight,
+            )
+            return self
+
+    else:
+
+        def fit(self, X, y, sample_weight=None):
+            self._validate_params()
+
+            if hasattr(self, "_onedal_estimator"):
+                del self._onedal_estimator
+            dispatch(
+                self,
+                "fit",
+                {
+                    "onedal": self.__class__._onedal_fit,
+                    "sklearn": _sklearn_LogisticRegression.fit,
+                },
+                X,
+                y,
+                sample_weight,
+            )
+            return self
 
     @wrap_output_data
     def predict(self, X):
@@ -432,10 +459,10 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         self._onedal_gpu_initialize_estimator(override_solver=True)
         self._onedal_estimator._create_model(self.coef_, self.intercept_, xp)
 
-    def _onedal_fit(self, X, y, sample_weight=None, queue=None):
+    def _onedal_fit(self, X, y, sample_weight=None, queue=None, fit_params=None):
         if queue is None or queue.sycl_device.is_cpu:
             # TODO add array-api support for CPU
-            return self._onedal_cpu_fit(X, y, sample_weight)
+            return self._onedal_cpu_fit(X, y, sample_weight, **(fit_params or {}))
         assert sample_weight is None
         # Mirrors sklearn's fit checks, which the GPU path bypasses
         if sklearn_check_version("1.10"):
