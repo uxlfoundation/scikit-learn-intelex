@@ -218,7 +218,9 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             y,
             sample_weight,
         )
-        if sklearn_check_version("1.11") and len(_NUMPY_FITTED_ATTRS):
+        if sklearn_check_version("1.11") and (
+            "LogisticRegression" in _NUMPY_FITTED_ATTRS
+        ):
             self._move_attributes_to_numpy()
         return self
 
@@ -529,7 +531,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         # This can happen when fitting on GPU and then passing a CPU array to predict
         if not isinstance(self.coef_, np.ndarray) and not issparse(self.coef_):
             if sklearn_check_version("1.11"):
-                if not len(_NUMPY_FITTED_ATTRS):
+                if "LogisticRegression" not in _NUMPY_FITTED_ATTRS:
                     check_same_namespace(X, self, attribute="coef_", method=method_name)
             elif sklearn_check_version("1.9"):
                 check_same_namespace(X, self, attribute="coef_", method=method_name)
@@ -564,7 +566,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         )
 
         if sklearn_check_version("1.11"):
-            if not len(_NUMPY_FITTED_ATTRS):
+            if "LogisticRegression" not in _NUMPY_FITTED_ATTRS:
                 check_same_namespace(X, self, attribute="coef_", method="predict")
         elif sklearn_check_version("1.9"):
             check_same_namespace(X, self, attribute="coef_", method="predict")
@@ -582,7 +584,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
 
         if (
             sklearn_check_version("1.11")
-            and len(_NUMPY_FITTED_ATTRS)
+            and ("LogisticRegression" in _NUMPY_FITTED_ATTRS)
             and isinstance(y, np.ndarray)
             and (np.issubdtype(y.dtype, np.number) or np.issubdtype(y.dtype, np.bool_))
         ):
@@ -609,7 +611,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         )
 
         if sklearn_check_version("1.11"):
-            if not len(_NUMPY_FITTED_ATTRS):
+            if "LogisticRegression" not in _NUMPY_FITTED_ATTRS:
                 check_same_namespace(X, self, attribute="coef_", method="predict_proba")
         elif sklearn_check_version("1.9"):
             check_same_namespace(X, self, attribute="coef_", method="predict_proba")
