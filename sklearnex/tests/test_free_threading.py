@@ -26,6 +26,8 @@ import numpy as np
 import pytest
 from sklearn.datasets import make_classification, make_regression
 
+from daal4py.sklearn._utils import daal_check_version
+
 IS_FREE_THREADED = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
 pytestmark = pytest.mark.skipif(
     not IS_FREE_THREADED, reason="requires a free-threaded CPython build"
@@ -93,6 +95,10 @@ def _fit_and_predict(name):
         return KMeans(4, n_init=1, random_state=0).fit(X).cluster_centers_
     if name == "DBSCAN":
         return DBSCAN(eps=3.0).fit(X).labels_
+    if name == "HDBSCAN":
+        from sklearnex.preview.cluster import HDBSCAN
+
+        return HDBSCAN(copy=True).fit(X).labels_
     if name == "RandomForestClassifier":
         return RandomForestClassifier(8, random_state=0).fit(X, y).predict_proba(X)
     if name == "KNeighborsClassifier":
@@ -117,7 +123,7 @@ _ESTIMATORS = [
     "NearestNeighbors",
     "SVC",
     "BasicStatistics",
-]
+] + (["HDBSCAN"] if daal_check_version((2026, "P", 300)) else [])
 
 
 @pytest.mark.filterwarnings("ignore:'Threading' parallel backend:UserWarning")

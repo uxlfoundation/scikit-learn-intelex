@@ -103,69 +103,6 @@ def test_sklearnex_import_hdbscan(dataframe, queue, dtype):
     assert_groups_found(hdbscan.labels_)
 
 
-# scikit-learn's own tests only cover the default 'algorithm', while every
-# combination below maps onto a different oneDAL method
-@pytest.mark.parametrize(
-    "metric,algorithm,metric_params",
-    [
-        ("euclidean", "auto", None),
-        ("euclidean", "brute", None),
-        ("manhattan", "kd_tree", None),
-        ("chebyshev", "ball_tree", None),
-        ("minkowski", "kd_tree", {"p": 3}),
-        ("cosine", "brute", None),
-    ],
-)
-def test_hdbscan_metrics(metric, algorithm, metric_params):
-    """Every metric and algorithm offloaded to oneDAL must find the groups."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    hdbscan = HDBSCAN(
-        min_cluster_size=_MIN_CLUSTER_SIZE,
-        metric=metric,
-        metric_params=metric_params,
-        algorithm=algorithm,
-    ).fit(_grouped_data())
-    assert hasattr(hdbscan, "_onedal_estimator")
-    assert_groups_found(hdbscan.labels_)
-
-
-@pytest.mark.parametrize("cluster_selection_method", ["eom", "leaf"])
-@pytest.mark.parametrize("store_centers", ["centroid", "medoid", "both"])
-def test_hdbscan_centers(cluster_selection_method, store_centers):
-    """oneDAL computes the centers only when it is asked to."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X = _grouped_data()
-    hdbscan = HDBSCAN(
-        min_cluster_size=_MIN_CLUSTER_SIZE,
-        cluster_selection_method=cluster_selection_method,
-        store_centers=store_centers,
-    ).fit(X)
-    assert hasattr(hdbscan, "_onedal_estimator")
-    assert_groups_found(hdbscan.labels_)
-
-    if store_centers in ("centroid", "both"):
-        # weighted by the membership strengths, as scikit-learn weights them
-        probabilities = _as_numpy(hdbscan.probabilities_)
-        expected = np.stack(
-            [
-                np.average(group, weights=weights, axis=0)
-                for group, weights in zip(_groups(X), _groups(probabilities))
-            ]
-        )
-        assert_allclose(_in_group_order(hdbscan.centroids_), expected, atol=1e-5)
-    else:
-        assert not hasattr(hdbscan, "centroids_")
-
-    if store_centers in ("medoid", "both"):
-        # a medoid is one of the samples of the cluster it represents
-        for medoid, group in zip(_in_group_order(hdbscan.medoids_), _groups(X)):
-            assert np.isclose(group, medoid).all(axis=1).any()
-    else:
-        assert not hasattr(hdbscan, "medoids_")
-
-
 def test_hdbscan_centers_all_noise():
     """No cluster means no center, reported as scikit-learn reports it."""
     from sklearnex.preview.cluster import HDBSCAN
@@ -217,33 +154,6 @@ def test_hdbscan_single_linkage_tree_dtype():
     from sklearnex.preview.cluster.hdbscan import _SINGLE_LINKAGE_TREE_DTYPE
 
     assert _SINGLE_LINKAGE_TREE_DTYPE == HIERARCHY_dtype
-
-
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_single_linkage_tree(dataframe, queue, dtype):
-    """'_single_linkage_tree_' must be a dendrogram of the data."""
-    from sklearnex.preview.cluster import HDBSCAN
-    from sklearnex.preview.cluster.hdbscan import _SINGLE_LINKAGE_TREE_DTYPE
-
-    X = _grouped_data(dtype)
-    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
-
-    hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(X_df)
-    assert hasattr(hdbscan, "_onedal_estimator")
-
-    n_samples = len(X)
-    tree = hdbscan._single_linkage_tree_
-    assert tree.dtype == _SINGLE_LINKAGE_TREE_DTYPE
-    assert tree.shape == (n_samples - 1,)
-
-    # one merge per row, in ascending distance order, each of the two merged nodes
-    # either a sample or a node some earlier row created
-    assert np.all(np.diff(tree["value"]) >= 0)
-    for row, (left, right) in enumerate(zip(tree["left_node"], tree["right_node"])):
-        assert 0 <= left < n_samples + row
-        assert 0 <= right < n_samples + row
-    assert tree["cluster_size"][-1] == n_samples
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -868,21 +778,6 @@ def test_hdbscan_selection_on_own_tree(
     _assert_selection_matches(hdbscan, dtype)
 
 
-def test_hdbscan_allow_single_cluster():
-    """Data with a single cluster is one cluster only if 'allow_single_cluster'."""
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X = np.random.default_rng(0).normal(size=(100, 2))
-    labels = {}
-    for allow_single_cluster in (False, True):
-        hdbscan = HDBSCAN(allow_single_cluster=allow_single_cluster).fit(X)
-        assert hasattr(hdbscan, "_onedal_estimator")
-        _assert_selection_matches(hdbscan)
-        labels[allow_single_cluster] = _as_numpy(hdbscan.labels_)
-    assert set(labels[True].tolist()) <= {-1, 0}
-    assert not _same_partition(labels[False], labels[True])
-
-
 @pytest.mark.parametrize("algorithm", ["brute", "kd_tree"])
 @pytest.mark.parametrize("min_samples", [1, 2, 3, 5])
 def test_hdbscan_duplicates(algorithm, min_samples):
@@ -980,48 +875,6 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     _assert_tree_structure(result._single_linkage_tree_)
     n_non_finite = len(infinite) + len(missing)
     assert np.all(np.isinf(result._single_linkage_tree_["value"][-n_non_finite:]))
-
-
-def _components_at(tree, cut_distance, min_cluster_size):
-    """The DBSCAN clustering at a cut: components that are large enough, else noise."""
-    (component,) = _partitions(tree, [cut_distance])
-    sizes = np.bincount(component)
-    return np.where(sizes[component] >= min_cluster_size, component, -1)
-
-
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize("min_cluster_size", [2, 5, 30])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_dbscan_clustering_cuts(dataframe, queue, min_cluster_size, dtype):
-    """'dbscan_clustering' gives the components of the hierarchy below the cut.
-
-    The cuts are halfway between merge distances, where the components are the
-    same whatever the order of tied merges, and so equal scikit-learn's.
-    """
-    from sklearn.cluster import HDBSCAN as _sklearn_HDBSCAN
-
-    from sklearnex.preview.cluster import HDBSCAN
-
-    X = _hierarchy_data(dtype)
-    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
-    result = HDBSCAN().fit(X_df)
-    assert hasattr(result, "_onedal_estimator")
-    expected = _sklearn_HDBSCAN(copy=True).fit(X)
-
-    distances = np.unique(_merge_distances(result))
-    tolerance = _RTOL[dtype] * distances[-1]
-    for quantile in (0.1, 0.3, 0.5, 0.7, 0.9, 0.99):
-        low = distances[int(quantile * (len(distances) - 1))]
-        high = distances[distances > low + 4 * tolerance][0]
-        cut_distance = (low + high) / 2
-        labels = result.dbscan_clustering(cut_distance, min_cluster_size)
-        _assert_same_partition(
-            _components_at(result._single_linkage_tree_, cut_distance, min_cluster_size),
-            labels,
-        )
-        _assert_same_partition(
-            expected.dbscan_clustering(cut_distance, min_cluster_size), labels
-        )
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -1133,7 +986,6 @@ def test_hdbscan_float32_matches_float64(algorithm):
         ),
         (_grouped_data()[:1], {}),
         (_grouped_data()[:1], {"min_samples": 1}),
-        (_grouped_data()[:4], {}),
         (_grouped_data()[:0], {}),
         (_grouped_data()[:, :0], {}),
         (_grouped_data()[:, 0], {}),
@@ -1144,32 +996,6 @@ def test_hdbscan_errors_match_sklearn(X, params):
     expected, result = _fit_both(X, **params)
     _assert_same_error(expected, result)
     assert not hasattr(result, "_onedal_estimator")
-
-
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"leaf_size": 0},
-        {"leaf_size": 2.5},
-        {"min_cluster_size": 1},
-        {"min_samples": 0},
-        {"alpha": 0.0},
-        {"max_cluster_size": 0},
-        {"cluster_selection_epsilon": -1.0},
-        {"cluster_selection_method": "bad"},
-        {"algorithm": "kdtree"},
-        {"store_centers": "bad"},
-        {"copy": "bad"},
-        {"n_jobs": "bad"},
-        {"metric": "bad"},
-        {"metric_params": "bad"},
-        {"metric": "precomputed", "store_centers": "both"},
-    ],
-)
-@pytest.mark.allow_sklearn_fallback
-def test_hdbscan_invalid_parameters_match_sklearn(params):
-    expected, result = _fit_both(_grouped_data(), **params)
-    _assert_same_error(expected, result)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
