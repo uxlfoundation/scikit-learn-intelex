@@ -757,7 +757,9 @@ def test_prediction_with_zero_support_vectors_no_fit_fallback(sparse, dtype):
         np.testing.assert_array_equal(model.coef_.shape, model_sklearn.coef_.shape)
 
     np.testing.assert_almost_equal(model.intercept_, model_sklearn.intercept_)
-    np.testing.assert_almost_equal(model.n_support_, model_sklearn.n_support_)
+    # Skipped on older versions due to a memory safety bug on sklearn side
+    if sklearn_check_version("1.8"):
+        np.testing.assert_almost_equal(model.n_support_, model_sklearn.n_support_)
 
     pred_sklearn = model_sklearn.predict(X)
     pred = model.predict(X)
