@@ -41,7 +41,7 @@ from ...utils._array_api import (
     enable_array_api,
     get_namespace,
 )
-from ...utils.validation import validate_data
+from ...utils.validation import assert_all_finite, validate_data
 
 # 'sklearn.cluster._hdbscan._tree.HIERARCHY_dtype', repeated so that a rename in
 # that private module breaks only 'dbscan_clustering', not the whole patching
@@ -157,19 +157,21 @@ def _non_finite_rows(X, xp):
 
     Returns
     -------
-    finite : ndarray of int
-        Host indices of the samples with only finite values.
-    infinite : ndarray of int
-        Host indices of the samples with an infinite value and no NaN.
-    missing : ndarray of int
-        Host indices of the samples with a NaN, or with infinities of both signs.
+    rows : tuple of three ndarray of int, or None
+        None when every value of 'X' is finite. Otherwise the host indices of the
+        samples whose sum is finite, infinite and NaN, in that order.
     """
-    # scikit-learn sums a float64 copy; device data is summed in its own dtype
-    # to avoid a conversion
+    try:
+        assert_all_finite(X)
+        return None
+    except ValueError:
+        pass
+    # scikit-learn sums the rows of a float64 copy
     if isinstance(X, np.ndarray):
         reduced = np.sum(X, axis=1, dtype=np.float64)
     else:
-        reduced = _transfer_to_host(xp.sum(X, axis=1))[1][0]
+        dtype = _max_precision_float_dtype(xp, _device(X))
+        reduced = _transfer_to_host(xp.sum(X, axis=1, dtype=dtype))[1][0]
     reduced = np.asarray(reduced)
     return (
         np.isfinite(reduced).nonzero()[0],
@@ -223,9 +225,9 @@ if daal_check_version((2026, "P", 300)):
 
             # as in scikit-learn, the samples with non-finite values are left out of
             # the clustering and labelled after it
-            finite, infinite, missing = _non_finite_rows(X, xp)
-            all_finite = len(finite) == n_samples
-            if not all_finite:
+            non_finite = _non_finite_rows(X, xp)
+            if non_finite is not None:
+                finite, infinite, missing = non_finite
                 X = xp.take(X, xp.asarray(finite, device=_device(X)), axis=0)
 
             metric, degree = _onedal_metric(
@@ -281,7 +283,7 @@ if daal_check_version((2026, "P", 300)):
 
             tree = _as_single_linkage_tree(self._onedal_estimator.single_linkage_tree_)
 
-            if all_finite:
+            if non_finite is None:
                 self.labels_ = xp.astype(labels, xp.int64)
                 self.probabilities_ = probabilities
                 self._single_linkage_tree_ = tree
@@ -359,14 +361,14 @@ if daal_check_version((2026, "P", 300)):
             try:
                 xp, _ = get_namespace(X)
                 X = check_array(X, dtype="numeric", ensure_all_finite=False)
-                finite, _, _ = _non_finite_rows(X, xp)
+                non_finite = _non_finite_rows(X, xp)
             except (TypeError, ValueError):
                 patching_status.and_conditions(
                     [(False, "X does not pass the validation of scikit-learn.")]
                 )
                 return patching_status
 
-            n_finite = len(finite)
+            n_finite = X.shape[0] if non_finite is None else len(non_finite[0])
             min_samples = (
                 self.min_cluster_size if self.min_samples is None else self.min_samples
             )
@@ -380,7 +382,7 @@ if daal_check_version((2026, "P", 300)):
                     ),
                     (
                         # scikit-learn itself fails on this case
-                        n_finite == X.shape[0] or self.store_centers is None,
+                        non_finite is None or self.store_centers is None,
                         "Centers of data with missing values or infinites are not "
                         "supported.",
                     ),

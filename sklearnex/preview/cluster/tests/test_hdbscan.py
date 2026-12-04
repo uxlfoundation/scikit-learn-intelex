@@ -436,6 +436,34 @@ def test_hdbscan_non_finite_matches_sklearn(dataframe, queue, algorithm, dtype):
         )
 
 
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize("algorithm", ["brute", "kd_tree"])
+@pytest.mark.parametrize("non_finite", [False, True])
+def test_hdbscan_overflowing_row_sum(dataframe, queue, algorithm, non_finite):
+    """A sample is finite by its values, not by its sum, which can overflow.
+
+    With a NaN elsewhere scikit-learn classifies the rows by their sums, so the
+    overflowing sample is then labelled as infinite, as scikit-learn labels it.
+    """
+    X = _grouped_data()
+    X[0] = np.finfo(np.float64).max / 1.5
+    if non_finite:
+        X[1, 0] = np.nan
+    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+    # the Chebyshev distance to the large sample stays finite
+    expected, result = _fit_both(
+        X_df,
+        X,
+        min_cluster_size=_MIN_CLUSTER_SIZE,
+        metric="chebyshev",
+        algorithm=algorithm,
+    )
+    assert hasattr(result, "_onedal_estimator")
+    labels = _as_numpy(result.labels_)
+    assert labels[0] == (-2 if non_finite else -1)
+    _assert_same_partition(expected.labels_, labels)
+
+
 def _hierarchy_data(dtype=np.float64):
     """Groups of different sizes and spreads, and scattered noise around them.
 
