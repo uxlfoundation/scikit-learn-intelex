@@ -631,7 +631,7 @@ def test_svc_mixed_devices(X_xp, X_device, y_xp, y_device, with_array_api):
 @pytest.mark.parametrize("estimator", ["SVC", "NuSVC", "SVR", "NuSVR"])
 @pytest.mark.parametrize("multiclass", [False, True])
 def test_svm_reconstruction_after_fallback(sparse, kernel, estimator, multiclass):
-    if multiclass and estimator.endswith("C"):
+    if multiclass and estimator.endswith("R"):
         pytest.skip()
     from sklearn.datasets import make_classification, make_regression
 
