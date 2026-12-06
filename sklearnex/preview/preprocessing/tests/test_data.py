@@ -21,6 +21,7 @@ import pytest
 from numpy.testing import assert_allclose
 from scipy import sparse as sp
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
+from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
 
 from onedal.tests.utils._dataframes_support import (
     _as_numpy,
@@ -30,7 +31,7 @@ from onedal.tests.utils._dataframes_support import (
     get_dataframes_and_queues,
 )
 from sklearnex import config_context
-from sklearnex.preview.preprocessing import MaxAbsScaler
+from sklearnex.preview.preprocessing import MaxAbsScaler, StandardScaler
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -147,3 +148,123 @@ def test_max_abs_scaler_array_api_dispatch(dataframe, queue):
     # Testing that after artificially modifying the scaler properties, the transform
     # executes normally (just returns the raw variables over 1.0 logic).
     assert_allclose(X_np, X_trans_modified_np)
+
+
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+def test_sklearnex_import_StandardScaler(dataframe, queue):
+    rng = np.random.default_rng(seed=42)
+    X = rng.random((10, 4))
+    X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+
+    est = StandardScaler().fit(X)
+    assert "sklearnex" in est.__module__
+
+
+def test_standard_scaler_matches_sklearn():
+    """The fitted attributes and transform output equal scikit-learn's on dense data."""
+    pytest.skip("user writes this")
+
+
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((50, 5))
+    X[:, 0] *= 10
+    X[:, 1] += 5
+    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+
+    # non-numpy array API inputs (e.g. dpnp) require array_api_dispatch
+    array_api = dataframe not in ("numpy", "pandas")
+    context = config_context(array_api_dispatch=True) if array_api else nullcontext()
+
+    scaler_sk = _sklearn_StandardScaler()
+    X_trans_sk = scaler_sk.fit_transform(X)
+
+    scaler_ex = StandardScaler()
+    with context:
+        X_trans_ex = scaler_ex.fit_transform(X_df)
+        X_back = scaler_ex.inverse_transform(X_trans_ex)
+
+    _assert_in_namespace(scaler_ex.scale_, dataframe)
+    assert_allclose_numpy(scaler_ex.mean_, scaler_sk.mean_)
+    assert_allclose_numpy(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose_numpy(scaler_ex.scale_, scaler_sk.scale_)
+    assert_allclose(_as_numpy(X_trans_ex), X_trans_sk)
+    assert_allclose(_as_numpy(X_back), X, atol=1e-10)
+
+
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+def test_standard_scaler_dense_partial_fit(dataframe, queue):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((100, 3))
+    batches = [X[:30], X[30:70], X[70:]]
+
+    scaler_sk = _sklearn_StandardScaler()
+    for batch in batches:
+        scaler_sk.partial_fit(batch)
+
+    array_api = dataframe not in ("numpy", "pandas")
+    context = config_context(array_api_dispatch=True) if array_api else nullcontext()
+
+    scaler_ex = StandardScaler()
+    with context:
+        for batch in batches:
+            batch_df = _convert_to_dataframe(batch, sycl_queue=queue, target_df=dataframe)
+            scaler_ex.partial_fit(batch_df)
+
+    assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
+    _assert_in_namespace(scaler_ex.scale_, dataframe)
+    assert_allclose_numpy(scaler_ex.mean_, scaler_sk.mean_)
+    assert_allclose_numpy(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose_numpy(scaler_ex.scale_, scaler_sk.scale_)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("with_mean", [True, False])
+@pytest.mark.parametrize("with_std", [True, False])
+def test_standard_scaler_params(with_mean, with_std):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((40, 4)) + 3
+
+    scaler_sk = _sklearn_StandardScaler(with_mean=with_mean, with_std=with_std)
+    scaler_ex = StandardScaler(with_mean=with_mean, with_std=with_std)
+    X_trans_sk = scaler_sk.fit_transform(X)
+    X_trans_ex = scaler_ex.fit_transform(X)
+
+    assert_allclose(scaler_ex.mean_, scaler_sk.mean_)
+    assert_allclose(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
+    assert_allclose(X_trans_ex, X_trans_sk)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("method", ["fit", "partial_fit"])
+def test_standard_scaler_sparse_fallback(method):
+    X = sp.random(30, 4, density=0.5, format="csr", random_state=0)
+
+    scaler_sk = _sklearn_StandardScaler(with_mean=False)
+    scaler_ex = StandardScaler(with_mean=False)
+    getattr(scaler_sk, method)(X)
+    getattr(scaler_ex, method)(X)
+
+    assert_allclose(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
+    assert_allclose(scaler_ex.transform(X).toarray(), scaler_sk.transform(X).toarray())
+
+
+@pytest.mark.allow_sklearn_fallback
+def test_standard_scaler_refit_after_fallback():
+    rng = np.random.default_rng(seed=42)
+    X_dense = rng.standard_normal((30, 4))
+    X_sparse = sp.csr_matrix(rng.standard_normal((20, 4)))
+
+    # the dense fit goes through oneDAL, the sparse refit falls back to scikit-learn
+    scaler_ex = StandardScaler(with_mean=False).fit(X_dense)
+    assert hasattr(scaler_ex, "_onedal_estimator")
+    scaler_ex.fit(X_sparse)
+    assert not hasattr(scaler_ex, "_onedal_estimator")
+
+    scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(X_sparse)
+    assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
+    assert_allclose(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)

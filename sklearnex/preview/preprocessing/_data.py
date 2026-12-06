@@ -17,6 +17,7 @@
 from functools import partial
 
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
+from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
 from sklearn.preprocessing._data import _handle_zeros_in_scale
 from sklearn.utils._array_api import get_namespace
 from sklearn.utils.validation import check_array
@@ -220,6 +221,126 @@ class MaxAbsScaler(oneDALEstimator, _sklearn_MaxAbsScaler):
     @max_abs_.deleter
     def max_abs_(self):
         del self._max_abs_
+
+    @property
+    def scale_(self):
+        if hasattr(self, "_onedal_estimator") and self._need_to_finalize:
+            self._onedal_finalize_fit()
+        return self._scale_
+
+    @scale_.setter
+    def scale_(self, value):
+        self._scale_ = value
+
+    @scale_.deleter
+    def scale_(self):
+        del self._scale_
+
+
+@enable_array_api
+@control_n_jobs(decorated_methods=["fit", "partial_fit", "_onedal_finalize_fit"])
+class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
+    __doc__ = _sklearn_StandardScaler.__doc__
+
+    _parameter_constraints: dict = {
+        **_sklearn_StandardScaler._parameter_constraints,
+    }
+
+    def __init__(self, *, copy=True, with_mean=True, with_std=True):
+        self.copy = copy
+        self.with_mean = with_mean
+        self.with_std = with_std
+        self._need_to_finalize = False
+
+    _onedal_incremental_basic_statistics = staticmethod(onedal_IncrementalBasicStatistics)
+
+    def _onedal_supported(self, method_name, *data):
+        """Decide whether the call can run through oneDAL or must fall back to scikit-learn."""
+        raise NotImplementedError
+
+    _onedal_cpu_supported = _onedal_supported
+    _onedal_gpu_supported = _onedal_supported
+
+    def _onedal_finalize_fit(self, queue=None):
+        """Commit the accumulated statistics and set ``mean_``, ``var_`` and ``scale_``."""
+        raise NotImplementedError
+
+    def _onedal_partial_fit(
+        self, X, y=None, sample_weight=None, queue=None, check_input=True
+    ):
+        """Update the running statistics with the batch ``X``."""
+        raise NotImplementedError
+
+    def _onedal_fit(self, X, y=None, sample_weight=None, queue=None):
+        """Fit on all of ``X`` from scratch."""
+        raise NotImplementedError
+
+    def partial_fit(self, X, y=None, sample_weight=None):
+        self._validate_params()
+
+        dispatch(
+            self,
+            "partial_fit",
+            {
+                "onedal": self.__class__._onedal_partial_fit,
+                "sklearn": _sklearn_StandardScaler.partial_fit,
+            },
+            X,
+            y,
+            sample_weight,
+        )
+        return self
+
+    def fit(self, X, y=None, sample_weight=None):
+        self._validate_params()
+
+        dispatch(
+            self,
+            "fit",
+            {
+                "onedal": self.__class__._onedal_fit,
+                "sklearn": _sklearn_StandardScaler.fit,
+            },
+            X,
+            y,
+            sample_weight,
+        )
+        return self
+
+    # transform and inverse_transform are inherited unchanged from scikit-learn: they
+    # only use the fitted attributes, so no oneDAL override is needed.
+
+    fit.__doc__ = _sklearn_StandardScaler.fit.__doc__
+    partial_fit.__doc__ = _sklearn_StandardScaler.partial_fit.__doc__
+
+    # Fitted attributes are finalized lazily after oneDAL partial fits.
+    @property
+    def mean_(self):
+        if hasattr(self, "_onedal_estimator") and self._need_to_finalize:
+            self._onedal_finalize_fit()
+        return self._mean_
+
+    @mean_.setter
+    def mean_(self, value):
+        self._mean_ = value
+
+    @mean_.deleter
+    def mean_(self):
+        del self._mean_
+
+    @property
+    def var_(self):
+        if hasattr(self, "_onedal_estimator") and self._need_to_finalize:
+            self._onedal_finalize_fit()
+        return self._var_
+
+    @var_.setter
+    def var_(self, value):
+        self._var_ = value
+
+    @var_.deleter
+    def var_(self):
+        del self._var_
 
     @property
     def scale_(self):
