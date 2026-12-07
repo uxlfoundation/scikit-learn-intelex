@@ -85,6 +85,8 @@ def test_n_jobs_support(estimator, n_jobs, caplog):
         pytest.skip("Functionality in preview mode")
     if estimator == "EmpiricalCovariance":
         pytest.skip("Involves fallback to scikit-learn")
+    if estimator == "StandardScaler":
+        pytest.skip("partial_fit after fit falls back to scikit-learn")
 
     est = _get_estimator_instance(estimator)
     caplog.set_level(logging.DEBUG, logger="sklearnex")

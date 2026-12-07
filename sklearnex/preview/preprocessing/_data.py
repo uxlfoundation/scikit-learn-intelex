@@ -18,7 +18,7 @@ from functools import partial
 
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
 from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
-from sklearn.preprocessing._data import _handle_zeros_in_scale
+from sklearn.preprocessing._data import _handle_zeros_in_scale, _is_constant_feature
 from sklearn.utils._array_api import (
     _max_precision_float_dtype,
     get_namespace,
@@ -263,8 +263,7 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
             f"sklearn.preprocessing.{self.__class__.__name__}.{method_name}"
         )
         if method_name in ["fit", "partial_fit"]:
-            X = data[0]
-            sample_weight = data[2] if len(data) > 2 else None
+            X, _, sample_weight = data
             patching_status.and_conditions(
                 [
                     (not is_sparse(X), "Sparse input is not supported"),
@@ -324,12 +323,10 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         variance[self._onedal_estimator.min_ == self._onedal_estimator.max_] = 0.0
         self.mean_ = mean
         self.var_ = variance
-        # Bound from sklearn.preprocessing._data._is_constant_feature, with the eps
-        # of the data's dtype, since oneDAL does not accumulate in float64.
-        eps = float(xp.finfo(variance.dtype).eps)
-        constant_mask = variance <= n * eps * variance + (n * mean * eps) ** 2
         self.scale_ = _handle_zeros_in_scale(
-            xp.sqrt(variance), copy=False, constant_mask=constant_mask
+            xp.sqrt(variance),
+            copy=False,
+            constant_mask=_is_constant_feature(variance, mean, n),
         )
         if not self.with_std:
             self.var_ = None
@@ -355,8 +352,11 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         # scikit-learn accumulates in float64 even for float32 input.
         X = xp.astype(X, _max_precision_float_dtype(xp, device), copy=False)
 
-        # An int64 array like scikit-learn's, which a fallback partial_fit expects.
-        self.n_samples_seen_ = xp.asarray(X.shape[0], dtype=xp.int64, device=device)
+        # The scalar scikit-learn's partial_fit gives; it counts in floats from 1.8.
+        dtype = xp.int64
+        if sklearn_check_version("1.8") and (self.with_mean or self.with_std):
+            dtype = _max_precision_float_dtype(xp, device)
+        self.n_samples_seen_ = xp.asarray([X.shape[0]], dtype=dtype, device=device)[0]
 
         # min and max only detect constant features.
         self._onedal_estimator = self._onedal_incremental_basic_statistics(
@@ -388,6 +388,9 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         # Later batches go to scikit-learn, which reads the statistics directly.
         if getattr(self, "_need_to_finalize", False):
             self._onedal_finalize_fit()
+        # This batch falls back, so the backend would keep only the first batch.
+        if hasattr(self, "n_samples_seen_") and hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
 
         dispatch(
             self,

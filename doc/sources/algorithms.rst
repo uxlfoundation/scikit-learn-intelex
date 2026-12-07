@@ -370,7 +370,8 @@ Other Tasks
      - 
    * - :obj:`sklearn.preprocessing.StandardScaler`
      - All parameters are supported
-     - Only dense data is supported
+     - Only dense data is supported. Missing values and infinite values are not supported.
+       Single-row and non-numeric inputs are not supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
        and ``partial_fit`` calls after the first one fall back to |sklearn|.
 
@@ -652,7 +653,8 @@ Other Tasks
      - Sample weights are **not** supported for CSR data format.
    * - :obj:`sklearn.preprocessing.StandardScaler`
      - All parameters are supported
-     - Only dense data is supported
+     - Only dense data is supported. Missing values and infinite values are not supported.
+       Single-row and non-numeric inputs are not supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
        and ``partial_fit`` calls after the first one fall back to |sklearn|.
 

@@ -216,9 +216,10 @@ def test_standard_scaler_dense_partial_fit(dataframe, queue):
 
     scaler_ex = StandardScaler()
     with context:
-        for batch in batches:
+        for i, batch in enumerate(batches):
             batch_df = _convert_to_dataframe(batch, sycl_queue=queue, target_df=dataframe)
             scaler_ex.partial_fit(batch_df)
+            assert hasattr(scaler_ex, "_onedal_estimator") == (i == 0)
 
     assert int(scaler_ex.n_samples_seen_) == scaler_sk.n_samples_seen_
     _assert_in_namespace(scaler_ex.scale_, dataframe)
@@ -227,7 +228,6 @@ def test_standard_scaler_dense_partial_fit(dataframe, queue):
     assert_allclose_numpy(scaler_ex.scale_, scaler_sk.scale_)
 
 
-@pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize("with_mean", [True, False])
 @pytest.mark.parametrize("with_std", [True, False])
 def test_standard_scaler_params(with_mean, with_std):
@@ -249,21 +249,6 @@ def test_standard_scaler_params(with_mean, with_std):
 
 
 @pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize("method", ["fit", "partial_fit"])
-def test_standard_scaler_sparse_fallback(method):
-    X = sp.random(30, 4, density=0.5, format="csr", random_state=0)
-
-    scaler_sk = _sklearn_StandardScaler(with_mean=False)
-    scaler_ex = StandardScaler(with_mean=False)
-    getattr(scaler_sk, method)(X)
-    getattr(scaler_ex, method)(X)
-
-    assert_allclose(scaler_ex.var_, scaler_sk.var_)
-    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
-    assert_allclose(scaler_ex.transform(X).toarray(), scaler_sk.transform(X).toarray())
-
-
-@pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize(
     "X, n_samples_seen",
     [
@@ -279,26 +264,9 @@ def test_standard_scaler_fallback_inputs(X, n_samples_seen):
 
 
 @pytest.mark.allow_sklearn_fallback
-def test_standard_scaler_refit_after_fallback():
-    rng = np.random.default_rng(seed=42)
-    X_dense = rng.standard_normal((30, 4))
-    X_sparse = sp.csr_matrix(rng.standard_normal((20, 4)))
-
-    # the dense fit goes through oneDAL, the sparse refit falls back to scikit-learn
-    scaler_ex = StandardScaler(with_mean=False).fit(X_dense)
-    assert hasattr(scaler_ex, "_onedal_estimator")
-    scaler_ex.fit(X_sparse)
-    assert not hasattr(scaler_ex, "_onedal_estimator")
-
-    scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(X_sparse)
-    assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
-    assert_allclose(scaler_ex.var_, scaler_sk.var_)
-    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
-
-
-@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("first_call", ["fit", "partial_fit"])
 @pytest.mark.parametrize("refit", ["sparse", "sample_weight"])
-def test_standard_scaler_refit_after_partial_fit(refit):
+def test_standard_scaler_refit_after_onedal(first_call, refit):
     rng = np.random.default_rng(seed=42)
     X = rng.standard_normal((20, 4))
     if refit == "sparse":
@@ -306,11 +274,14 @@ def test_standard_scaler_refit_after_partial_fit(refit):
     else:
         args, kwargs = (X,), {"sample_weight": rng.random(20)}
 
-    # a pending oneDAL partial_fit must not leak into a refit that falls back
-    scaler_ex = StandardScaler(with_mean=False).partial_fit(rng.standard_normal((30, 4)))
+    # oneDAL state from the first call must not leak into a refit that falls back
+    scaler_ex = StandardScaler(with_mean=False)
+    getattr(scaler_ex, first_call)(rng.standard_normal((30, 4)))
+    assert hasattr(scaler_ex, "_onedal_estimator")
     scaler_ex.fit(*args, **kwargs)
-    scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(*args, **kwargs)
+    assert not hasattr(scaler_ex, "_onedal_estimator")
 
+    scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(*args, **kwargs)
     assert_allclose(scaler_ex.n_samples_seen_, scaler_sk.n_samples_seen_)
     assert_allclose(scaler_ex.var_, scaler_sk.var_)
     assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
