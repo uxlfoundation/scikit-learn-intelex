@@ -36,6 +36,7 @@ deselected_tests:
 
   # callbacks are not supported
   - tests/test_common.py::test_callback_support
+  - preprocessing/tests/test_data.py::test_standard_scaler_callback_support
 
   # numpy < 2.1 cannot export readonly arrays via DLPack, so array_api_strict inputs fail to
   # convert to a oneDAL table. Only reachable on sklearn 1.6, which is tested against numpy 1.x.
@@ -501,6 +502,8 @@ deselected_tests:
 
   # sklearn does not support n_jobs in preprocessing estimators
   - preprocessing/tests/test_common.py::test_missing_value_handling[est0-maxabs_scale-True-False-omit_kwargs0]
+  - preprocessing/tests/test_common.py::test_missing_value_handling[est2-scale-False-False-omit_kwargs2]
+  - preprocessing/tests/test_common.py::test_missing_value_handling[est3-scale-True-False-omit_kwargs3]
 
   # Fails due to numeric tolerances on some AMD systems
   - linear_model/tests/test_base.py::test_linear_regression_vs_lstsq[float32]

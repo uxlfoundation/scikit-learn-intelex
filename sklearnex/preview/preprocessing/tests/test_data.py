@@ -23,6 +23,7 @@ from scipy import sparse as sp
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
 from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
 
+from daal4py.sklearn._utils import sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
     _as_numpy,
     _assert_in_namespace,
@@ -160,13 +161,25 @@ def test_sklearnex_import_StandardScaler(dataframe, queue):
     assert "sklearnex" in est.__module__
 
 
-def test_standard_scaler_matches_sklearn():
+@pytest.mark.parametrize("n_rows", [1, 100])
+def test_standard_scaler_matches_sklearn(n_rows):
     """The fitted attributes and transform output equal scikit-learn's on dense data."""
-    pytest.skip("user writes this")
+    rng = np.random.default_rng(seed=0)
+    X = rng.standard_normal((n_rows, 5)) * 2 + 3
+
+    scaler_sk = _sklearn_StandardScaler().fit(X)
+    scaler_ex = StandardScaler().fit(X)
+    assert hasattr(scaler_ex, "_onedal_estimator")
+
+    for attr in ["mean_", "var_", "scale_"]:
+        assert_allclose(getattr(scaler_ex, attr), getattr(scaler_sk, attr))
+    assert_allclose(scaler_ex.transform(X), scaler_sk.transform(X))
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
 def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
+    if dataframe not in ("numpy", "pandas") and not sklearn_check_version("1.8"):
+        pytest.skip("scikit-learn StandardScaler supports array API from 1.8")
     rng = np.random.default_rng(seed=42)
     X = rng.standard_normal((50, 5))
     X[:, 0] *= 10
@@ -193,8 +206,12 @@ def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
     assert_allclose(_as_numpy(X_back), X, atol=1e-10)
 
 
+# batches after the first fall back to scikit-learn
+@pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
 def test_standard_scaler_dense_partial_fit(dataframe, queue):
+    if dataframe not in ("numpy", "pandas") and not sklearn_check_version("1.8"):
+        pytest.skip("scikit-learn StandardScaler supports array API from 1.8")
     rng = np.random.default_rng(seed=42)
     X = rng.standard_normal((100, 3))
     batches = [X[:30], X[30:70], X[70:]]
@@ -212,7 +229,7 @@ def test_standard_scaler_dense_partial_fit(dataframe, queue):
             batch_df = _convert_to_dataframe(batch, sycl_queue=queue, target_df=dataframe)
             scaler_ex.partial_fit(batch_df)
 
-    assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
+    assert int(scaler_ex.n_samples_seen_) == scaler_sk.n_samples_seen_
     _assert_in_namespace(scaler_ex.scale_, dataframe)
     assert_allclose_numpy(scaler_ex.mean_, scaler_sk.mean_)
     assert_allclose_numpy(scaler_ex.var_, scaler_sk.var_)
@@ -231,9 +248,12 @@ def test_standard_scaler_params(with_mean, with_std):
     X_trans_sk = scaler_sk.fit_transform(X)
     X_trans_ex = scaler_ex.fit_transform(X)
 
-    assert_allclose(scaler_ex.mean_, scaler_sk.mean_)
-    assert_allclose(scaler_ex.var_, scaler_sk.var_)
-    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
+    for attr in ["mean_", "var_", "scale_"]:
+        expected = getattr(scaler_sk, attr)
+        if expected is None:
+            assert getattr(scaler_ex, attr) is None
+        else:
+            assert_allclose(getattr(scaler_ex, attr), expected)
     assert_allclose(X_trans_ex, X_trans_sk)
 
 

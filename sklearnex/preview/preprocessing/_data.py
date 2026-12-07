@@ -19,7 +19,11 @@ from functools import partial
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
 from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
 from sklearn.preprocessing._data import _handle_zeros_in_scale
-from sklearn.utils._array_api import get_namespace
+from sklearn.utils._array_api import (
+    _max_precision_float_dtype,
+    get_namespace,
+    get_namespace_and_device,
+)
 from sklearn.utils.validation import check_array
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
@@ -237,7 +241,7 @@ class MaxAbsScaler(oneDALEstimator, _sklearn_MaxAbsScaler):
         del self._scale_
 
 
-@enable_array_api
+@enable_array_api("1.8")  # sklearn StandardScaler supports array API from 1.8
 @control_n_jobs(decorated_methods=["fit", "partial_fit", "_onedal_finalize_fit"])
 class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
     __doc__ = _sklearn_StandardScaler.__doc__
@@ -256,27 +260,119 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
 
     def _onedal_supported(self, method_name, *data):
         """Decide whether the call can run through oneDAL or must fall back to scikit-learn."""
-        raise NotImplementedError
+        patching_status = PatchingConditionsChain(
+            f"sklearn.preprocessing.{self.__class__.__name__}.{method_name}"
+        )
+        if method_name in ["fit", "partial_fit"]:
+            X = data[0]
+            sample_weight = data[2] if len(data) > 2 else None
+            try:
+                X_test = _check_array(X)
+                assert_all_finite(X_test)
+                input_is_finite = True
+            except ValueError:
+                input_is_finite = False
+            patching_status.and_conditions(
+                [
+                    (not is_sparse(X), "Sparse input is not supported"),
+                    (input_is_finite, "Non-finite input is not supported."),
+                    (sample_weight is None, "sample_weight is not supported"),
+                ]
+            )
+        if method_name == "partial_fit":
+            # oneDAL merges batch variances by raw sums, which cancels badly when
+            # |mean| >> std; scikit-learn's pairwise merge does not.
+            patching_status.and_condition(
+                not hasattr(self, "n_samples_seen_"),
+                "Only the first partial_fit batch is supported",
+            )
+
+        return patching_status
 
     _onedal_cpu_supported = _onedal_supported
     _onedal_gpu_supported = _onedal_supported
 
     def _onedal_finalize_fit(self, queue=None):
         """Commit the accumulated statistics and set ``mean_``, ``var_`` and ``scale_``."""
-        raise NotImplementedError
+        assert hasattr(self, "_onedal_estimator")
+        self._onedal_estimator.finalize_fit()
+
+        xp, _ = get_namespace(self._onedal_estimator.mean_)
+        n = int(self.n_samples_seen_)
+        mean = self._onedal_estimator.mean_
+        # oneDAL's variance divides by n - 1 (NaN for one sample); sklearn's divides by n.
+        if n > 1:
+            variance = self._onedal_estimator.variance_ * (n - 1) / n
+        else:
+            variance = xp.zeros_like(mean)
+        # Constant features get exactly zero variance, as in scikit-learn.
+        variance[self._onedal_estimator.min_ == self._onedal_estimator.max_] = 0.0
+        self.mean_ = mean
+        self.var_ = variance
+        # sklearn's _is_constant_feature bound; its <1.8 version is not array-API safe.
+        eps = float(xp.finfo(variance.dtype).eps)
+        constant_mask = variance <= n * eps * variance + (n * mean * eps) ** 2
+        self.scale_ = _handle_zeros_in_scale(
+            xp.sqrt(variance), copy=False, constant_mask=constant_mask
+        )
+        if not self.with_std:
+            self.var_ = None
+            self.scale_ = None
+            if not self.with_mean:
+                self.mean_ = None
+
+        self._need_to_finalize = False
 
     def _onedal_partial_fit(
         self, X, y=None, sample_weight=None, queue=None, check_input=True
     ):
-        """Update the running statistics with the batch ``X``."""
-        raise NotImplementedError
+        """Compute the statistics of ``X``; only the first batch reaches oneDAL."""
+        xp, _, device = get_namespace_and_device(X)
+        # In sklearn, check_input is used to enforce validation.
+        if check_input:
+            X = validate_data(
+                self,
+                X,
+                dtype=[xp.float64, xp.float32],
+                ensure_all_finite=False,
+            )
+        # scikit-learn accumulates in float64 even for float32 input.
+        X = xp.astype(X, _max_precision_float_dtype(xp, device), copy=False)
+
+        # An int64 array like scikit-learn's, which a fallback partial_fit expects.
+        self.n_samples_seen_ = xp.asarray(X.shape[0], dtype=xp.int64, device=device)
+
+        # min and max only detect constant features.
+        self._onedal_estimator = self._onedal_incremental_basic_statistics(
+            result_options=["mean", "variance", "min", "max"]
+        )
+
+        self._onedal_estimator.partial_fit(X, queue=queue)
+        self._need_to_finalize = True
 
     def _onedal_fit(self, X, y=None, sample_weight=None, queue=None):
         """Fit on all of ``X`` from scratch."""
-        raise NotImplementedError
+        xp, _ = get_namespace(X)
+        X = validate_data(
+            self,
+            X,
+            dtype=[xp.float64, xp.float32],
+            ensure_all_finite=False,
+        )
+
+        # Execute partial fit just once on the entire dataset.
+        self._onedal_partial_fit(X, queue=queue, check_input=False)
+
+        # Must compute the actual class attributes from the oneDAL values.
+        self._onedal_finalize_fit()
+
+        return self
 
     def partial_fit(self, X, y=None, sample_weight=None):
         self._validate_params()
+        # Later batches go to scikit-learn, which reads the statistics directly.
+        if getattr(self, "_need_to_finalize", False):
+            self._onedal_finalize_fit()
 
         dispatch(
             self,
@@ -293,6 +389,9 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
 
     def fit(self, X, y=None, sample_weight=None):
         self._validate_params()
+        # Previous oneDAL estimators must not leak into a refit on either branch.
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
 
         dispatch(
             self,
