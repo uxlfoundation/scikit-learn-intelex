@@ -117,6 +117,7 @@ The following patched classes have support for array API inputs:
 - :obj:`sklearn.neighbors.KNeighborsRegressor`
 - :obj:`sklearn.neighbors.NearestNeighbors`
 - :obj:`sklearn.neighbors.LocalOutlierFactor`
+- :obj:`sklearn.preprocessing.StandardScaler`
 - :obj:`sklearn.svm.NuSVC`
 - :obj:`sklearn.svm.NuSVR`
 - :obj:`sklearn.svm.SVC`

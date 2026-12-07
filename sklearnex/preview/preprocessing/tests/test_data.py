@@ -161,25 +161,13 @@ def test_sklearnex_import_StandardScaler(dataframe, queue):
     assert "sklearnex" in est.__module__
 
 
-@pytest.mark.parametrize("n_rows", [1, 100])
-def test_standard_scaler_matches_sklearn(n_rows):
-    """The fitted attributes and transform output equal scikit-learn's on dense data."""
-    rng = np.random.default_rng(seed=0)
-    X = rng.standard_normal((n_rows, 5)) * 2 + 3
-
-    scaler_sk = _sklearn_StandardScaler().fit(X)
-    scaler_ex = StandardScaler().fit(X)
-    assert hasattr(scaler_ex, "_onedal_estimator")
-
-    for attr in ["mean_", "var_", "scale_"]:
-        assert_allclose(getattr(scaler_ex, attr), getattr(scaler_sk, attr))
-    assert_allclose(scaler_ex.transform(X), scaler_sk.transform(X))
-
-
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(
+        "numpy,pandas" if not sklearn_check_version("1.8") else None
+    ),
+)
 def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
-    if dataframe not in ("numpy", "pandas") and not sklearn_check_version("1.8"):
-        pytest.skip("scikit-learn StandardScaler supports array API from 1.8")
     rng = np.random.default_rng(seed=42)
     X = rng.standard_normal((50, 5))
     X[:, 0] *= 10
@@ -208,10 +196,13 @@ def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
 
 # batches after the first fall back to scikit-learn
 @pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(
+        "numpy,pandas" if not sklearn_check_version("1.8") else None
+    ),
+)
 def test_standard_scaler_dense_partial_fit(dataframe, queue):
-    if dataframe not in ("numpy", "pandas") and not sklearn_check_version("1.8"):
-        pytest.skip("scikit-learn StandardScaler supports array API from 1.8")
     rng = np.random.default_rng(seed=42)
     X = rng.standard_normal((100, 3))
     batches = [X[:30], X[30:70], X[70:]]
@@ -273,6 +264,21 @@ def test_standard_scaler_sparse_fallback(method):
 
 
 @pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize(
+    "X, n_samples_seen",
+    [
+        (np.array([[1.0, 2.0]]), 1),
+        (np.array([["1", "2"], ["nan", "4"], ["3", "6"]]), [2, 3]),
+    ],
+)
+def test_standard_scaler_fallback_inputs(X, n_samples_seen):
+    # one row and NaN hidden in a string array go to scikit-learn
+    scaler_ex = StandardScaler().fit(X)
+    assert not hasattr(scaler_ex, "_onedal_estimator")
+    assert_allclose(scaler_ex.n_samples_seen_, n_samples_seen)
+
+
+@pytest.mark.allow_sklearn_fallback
 def test_standard_scaler_refit_after_fallback():
     rng = np.random.default_rng(seed=42)
     X_dense = rng.standard_normal((30, 4))
@@ -286,5 +292,25 @@ def test_standard_scaler_refit_after_fallback():
 
     scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(X_sparse)
     assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
+    assert_allclose(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("refit", ["sparse", "sample_weight"])
+def test_standard_scaler_refit_after_partial_fit(refit):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((20, 4))
+    if refit == "sparse":
+        args, kwargs = (sp.csr_matrix(X),), {}
+    else:
+        args, kwargs = (X,), {"sample_weight": rng.random(20)}
+
+    # a pending oneDAL partial_fit must not leak into a refit that falls back
+    scaler_ex = StandardScaler(with_mean=False).partial_fit(rng.standard_normal((30, 4)))
+    scaler_ex.fit(*args, **kwargs)
+    scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(*args, **kwargs)
+
+    assert_allclose(scaler_ex.n_samples_seen_, scaler_sk.n_samples_seen_)
     assert_allclose(scaler_ex.var_, scaler_sk.var_)
     assert_allclose(scaler_ex.scale_, scaler_sk.scale_)

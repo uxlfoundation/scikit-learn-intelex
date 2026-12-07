@@ -368,6 +368,11 @@ Other Tasks
        - ``multi_class`` != `None`
      - Only binary ``y_true`` is supported
      - 
+   * - :obj:`sklearn.preprocessing.StandardScaler`
+     - All parameters are supported
+     - Only dense data is supported
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
+       and ``partial_fit`` calls after the first one fall back to |sklearn|.
 
 on GPU
 ------
@@ -645,6 +650,11 @@ Other Tasks
        - Dense data
        - CSR sparse matrices
      - Sample weights are **not** supported for CSR data format.
+   * - :obj:`sklearn.preprocessing.StandardScaler`
+     - All parameters are supported
+     - Only dense data is supported
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
+       and ``partial_fit`` calls after the first one fall back to |sklearn|.
 
 .. _spmd-support:
 

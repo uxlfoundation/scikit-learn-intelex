@@ -182,7 +182,7 @@ def test_standard_estimator_stability(estimator, method, dataframe, queue):
     if estimator in ["LogisticRegression", "TSNE"]:
         pytest.skip(f"stability not guaranteed for {estimator}")
     if estimator == "StandardScaler" and queue is None:
-        pytest.skip("BasicStatistics not deterministic")
+        pytest.skip("IncrementalBasicStatistics not deterministic")
     if (
         estimator in ["EmpiricalCovariance", "IncrementalEmpiricalCovariance"]
         and method == "mahalanobis"
