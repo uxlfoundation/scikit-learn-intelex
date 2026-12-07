@@ -18,7 +18,7 @@ from functools import partial
 
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
 from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
-from sklearn.preprocessing._data import _handle_zeros_in_scale, _is_constant_feature
+from sklearn.preprocessing._data import _handle_zeros_in_scale
 from sklearn.utils._array_api import (
     _max_precision_float_dtype,
     get_namespace,
@@ -323,10 +323,12 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         variance[self._onedal_estimator.min_ == self._onedal_estimator.max_] = 0.0
         self.mean_ = mean
         self.var_ = variance
+        # sklearn's _is_constant_feature bound, with the input dtype's eps instead of
+        # its hard-coded float64 eps.
+        eps = xp.finfo(variance.dtype).eps
+        constant_mask = variance <= n * eps * variance + (n * mean * eps) ** 2
         self.scale_ = _handle_zeros_in_scale(
-            xp.sqrt(variance),
-            copy=False,
-            constant_mask=_is_constant_feature(variance, mean, n),
+            xp.sqrt(variance), copy=False, constant_mask=constant_mask
         )
         if not self.with_std:
             self.var_ = None
@@ -348,9 +350,6 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
                 dtype=[xp.float64, xp.float32],
                 ensure_all_finite=False,
             )
-
-        # scikit-learn accumulates in float64 even for float32 input.
-        X = xp.astype(X, _max_precision_float_dtype(xp, device), copy=False)
 
         # The scalar scikit-learn's partial_fit gives; it counts in floats from 1.8.
         dtype = xp.int64

@@ -248,6 +248,25 @@ def test_standard_scaler_params(with_mean, with_std):
     assert_allclose(X_trans_ex, X_trans_sk)
 
 
+def test_standard_scaler_float32_near_constant_features():
+    n = 100
+    scales = np.array([10.0**i for i in range(-10, 0)], dtype=np.float32)
+    X = np.empty((n, scales.shape[0]), dtype=np.float32)
+    X[: n // 2] = 1 + scales
+    X[n // 2 :] = 1 - scales
+
+    scaler = StandardScaler().fit(X)
+    assert hasattr(scaler, "_onedal_estimator")
+    assert scaler.mean_.dtype == np.float32
+
+    # float32 eps bound: tiny variances count as constant and are not scaled up
+    eps = np.finfo(np.float32).eps
+    constant = (X[0] == X[-1]) | (scaler.var_ <= n * eps * scaler.var_ + (n * eps) ** 2)
+    assert constant.any() and not constant.all()
+    assert_allclose(scaler.scale_[constant], 1.0)
+    assert np.all(np.abs(scaler.transform(X)) <= 1.0 + 1e-3)
+
+
 @pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize(
     "X, n_samples_seen",

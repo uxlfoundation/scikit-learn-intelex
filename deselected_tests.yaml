@@ -38,6 +38,10 @@ deselected_tests:
   - tests/test_common.py::test_callback_support
   - preprocessing/tests/test_data.py::test_standard_scaler_callback_support
 
+  # sklearnex keeps float32 input in float32; these tests assume float64 accumulators
+  - preprocessing/tests/test_data.py::test_standard_scaler_dtype[False-None]
+  - preprocessing/tests/test_data.py::test_standard_scaler_near_constant_features[None-float32-
+
   # numpy < 2.1 cannot export readonly arrays via DLPack, so array_api_strict inputs fail to
   # convert to a oneDAL table. Only reachable on sklearn 1.6, which is tested against numpy 1.x.
   - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='covariance_eigh')-check_array_api_input_and_values-array_api_strict-None-None] <1.7
