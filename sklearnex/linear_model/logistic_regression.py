@@ -203,8 +203,6 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
     if sklearn_check_version("1.10"):
 
         def fit(self, X, y, sample_weight=None, **params):
-            # The GPU path skips scikit-learn's fit, which does this check.
-            _raise_for_params(params, self, "fit")
             self._validate_params()
 
             if hasattr(self, "_onedal_estimator"):
@@ -466,6 +464,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         assert sample_weight is None
         # Mirrors sklearn's fit checks, which the GPU path bypasses
         if sklearn_check_version("1.10"):
+            _raise_for_params(fit_params or {}, self, "fit")
             if self.C != "deprecated":
                 if self.alpha != 1.0:
                     raise ValueError(
