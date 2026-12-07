@@ -23,7 +23,8 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression as _sklearn_LogisticRegression
 from sklearn.metrics import accuracy_score
 from sklearn.utils._array_api import get_namespace
-from sklearn.utils._metadata_requests import _raise_for_params
+from sklearn.utils._metadata_requests import _raise_for_params, _routing_enabled
+from sklearn.utils.metadata_routing import process_routing
 from sklearn.utils.multiclass import type_of_target
 from sklearn.utils.validation import _num_samples, check_is_fitted
 
@@ -464,7 +465,11 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         assert sample_weight is None
         # Mirrors sklearn's fit checks, which the GPU path bypasses
         if sklearn_check_version("1.10"):
-            _raise_for_params(fit_params or {}, self, "fit")
+            fit_params = fit_params or {}
+            _raise_for_params(fit_params, self, "fit")
+            if _routing_enabled():
+                # Only validates the params; callbacks aren't used on GPU.
+                process_routing(self, "fit", **fit_params)
             if self.C != "deprecated":
                 if self.alpha != 1.0:
                     raise ValueError(
