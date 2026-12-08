@@ -420,8 +420,13 @@ if daal_check_version((2026, "P", 300)):
         dbscan_clustering.__doc__ = _sklearn_HDBSCAN.dbscan_clustering.__doc__
 
         def __sklearn_array_api_convert__(self, converter):
-            # scikit-learn's default conversion fails on the record array
-            # '_single_linkage_tree_', which this helper keeps on host
-            return base_move_estimator_to(self, converter, [], None)[0]
+            # the record array '_single_linkage_tree_' has no array API form, so it
+            # is left out of the conversion and stays on host
+            out = base_move_estimator_to(
+                self, converter, ["_single_linkage_tree_"], None
+            )[0]
+            if hasattr(self, "_single_linkage_tree_"):
+                out._single_linkage_tree_ = self._single_linkage_tree_
+            return out
 
     __all__ += ["HDBSCAN"]
