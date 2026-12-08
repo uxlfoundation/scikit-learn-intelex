@@ -105,7 +105,7 @@ def _onedal_metric(metric, metric_params, algorithm):
     Parameters
     ----------
     metric : str or callable
-        The ``metric`` parameter of the estimator. Callables always fall back.
+        The ``metric`` parameter of the estimator.
     metric_params : dict or None
         The ``metric_params`` parameter of the estimator.
     algorithm : str
@@ -117,7 +117,7 @@ def _onedal_metric(metric, metric_params, algorithm):
         oneDAL's metric and Minkowski degree, or None when scikit-learn's result
         or error cannot be reproduced.
     """
-    if not isinstance(metric, str) or metric not in _METRIC_ALIASES:
+    if metric not in _METRIC_ALIASES:
         return None
     # the brute force passes the name to 'pairwise_distances', the trees to
     # 'DistanceMetric', and each of them takes names the other one rejects
@@ -184,11 +184,11 @@ def _non_finite_rows(X, xp):
 
 def _move_like(indices, reference):
     """Move host 'indices' to the namespace and device of 'reference'."""
-    if sklearn_check_version("1.9"):
-        xp, _, device = get_namespace_and_device(reference)
-        return move_to(indices, xp=xp, device=device)
-    xp, _ = get_namespace(reference)
-    return xp.asarray(indices, device=_device(reference))
+    # array API is enabled from scikit-learn 1.9, before it the data is NumPy
+    if not sklearn_check_version("1.9"):
+        return indices
+    xp, _, device = get_namespace_and_device(reference)
+    return move_to(indices, xp=xp, device=device)
 
 
 __all__ = []
@@ -196,7 +196,7 @@ __all__ = []
 if daal_check_version((2026, "P", 300)):
     from onedal.cluster import HDBSCAN as onedal_HDBSCAN
 
-    @enable_array_api
+    @enable_array_api("1.9")
     @control_n_jobs(decorated_methods=["fit"])
     class HDBSCAN(oneDALEstimator, _sklearn_HDBSCAN):
         __doc__ = _sklearn_HDBSCAN.__doc__
@@ -409,8 +409,8 @@ if daal_check_version((2026, "P", 300)):
         fit.__doc__ = _sklearn_HDBSCAN.fit.__doc__
 
         def dbscan_clustering(self, cut_distance, min_cluster_size=5):
-            # scikit-learn indexes 'labels_' with NumPy masks, so it runs on a host
-            # copy and returns NumPy, as other methods that fall back do
+            # 'support_input_format' moves only the arguments, not the fitted 'labels_',
+            # so scikit-learn runs on a host copy and returns NumPy like other fallbacks
             host = copy(self)
             host.labels_ = _transfer_to_host(self.labels_)[1][0]
             return _sklearn_HDBSCAN.dbscan_clustering(
@@ -420,7 +420,8 @@ if daal_check_version((2026, "P", 300)):
         dbscan_clustering.__doc__ = _sklearn_HDBSCAN.dbscan_clustering.__doc__
 
         def __sklearn_array_api_convert__(self, converter):
-            # the helper leaves the record-array dendrogram on host
+            # scikit-learn's default conversion fails on the record array
+            # '_single_linkage_tree_', which this helper keeps on host
             return base_move_estimator_to(self, converter, [], None)[0]
 
     __all__ += ["HDBSCAN"]
