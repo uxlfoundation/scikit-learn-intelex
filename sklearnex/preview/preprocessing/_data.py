@@ -242,7 +242,7 @@ class MaxAbsScaler(oneDALEstimator, _sklearn_MaxAbsScaler):
 
 
 @enable_array_api("1.8")
-@control_n_jobs(decorated_methods=["fit", "partial_fit"])
+@control_n_jobs(decorated_methods=["fit", "partial_fit", "_onedal_finalize_fit"])
 class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
     __doc__ = _sklearn_StandardScaler.__doc__
 
@@ -295,8 +295,9 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
                         ),
                     ]
                 )
-                if patching_status.get_status():
-                    assert_all_finite(X_test)  # minimally verify the data
+                if not patching_status.get_status():
+                    return patching_status
+                assert_all_finite(X_test)  # minimally verify the data
                 input_is_finite = True
             except ValueError:
                 input_is_finite = False

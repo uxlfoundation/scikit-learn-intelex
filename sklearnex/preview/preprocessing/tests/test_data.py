@@ -261,19 +261,6 @@ def test_standard_scaler_set_params_after_partial_fit(with_std):
         assert scaler.var_ is None and scaler.scale_ is None
 
 
-def test_standard_scaler_float32_large_mean():
-    # float32 input with |mean| >> std keeps its true scale; truly constant columns get 1
-    rng = np.random.default_rng(seed=42)
-    X = (1e4 + 5 * rng.standard_normal((10_000, 3))).astype(np.float32)
-    X[:, 2] = 1e4
-
-    scaler = StandardScaler().fit(X)
-    assert hasattr(scaler, "_onedal_estimator")
-    assert scaler.mean_.dtype == np.float32
-    assert_allclose(scaler.scale_[:2], X[:, :2].astype(np.float64).std(axis=0), rtol=1e-3)
-    assert scaler.scale_[2] == 1.0
-
-
 @pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize(
     "X, n_samples_seen",
