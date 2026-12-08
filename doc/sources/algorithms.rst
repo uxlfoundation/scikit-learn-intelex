@@ -374,6 +374,8 @@ Other Tasks
        Single-row and non-numeric inputs are not supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
        and ``partial_fit`` calls after the first one fall back to |sklearn|.
+       With float32 input, the ``mean_``, ``var_`` and ``scale_`` attributes will be
+       float32 rather than float64.
 
 on GPU
 ------
@@ -657,6 +659,8 @@ Other Tasks
        Single-row and non-numeric inputs are not supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
        and ``partial_fit`` calls after the first one fall back to |sklearn|.
+       With float32 input, the ``mean_``, ``var_`` and ``scale_`` attributes will be
+       float32 rather than float64.
 
 .. _spmd-support:
 

@@ -248,6 +248,19 @@ def test_standard_scaler_params(with_mean, with_std):
     assert_allclose(X_trans_ex, X_trans_sk)
 
 
+@pytest.mark.parametrize("with_std", [True, False])
+def test_standard_scaler_set_params_after_partial_fit(with_std):
+    # fitted attributes must not change with parameters set after partial_fit
+    X = np.random.default_rng(seed=42).standard_normal((40, 4))
+    scaler = StandardScaler(with_std=with_std).partial_fit(X)
+    scaler.set_params(with_std=not with_std)
+    if with_std:
+        assert_allclose(scaler.var_, X.var(axis=0))
+        assert_allclose(scaler.scale_, X.std(axis=0))
+    else:
+        assert scaler.var_ is None and scaler.scale_ is None
+
+
 def test_standard_scaler_float32_near_constant_features():
     n = 100
     scales = np.array([10.0**i for i in range(-10, 0)], dtype=np.float32)

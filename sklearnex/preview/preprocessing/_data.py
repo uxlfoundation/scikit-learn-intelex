@@ -242,7 +242,7 @@ class MaxAbsScaler(oneDALEstimator, _sklearn_MaxAbsScaler):
 
 
 @enable_array_api("1.8")
-@control_n_jobs(decorated_methods=["fit", "partial_fit", "_onedal_finalize_fit"])
+@control_n_jobs(decorated_methods=["fit", "partial_fit"])
 class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
     __doc__ = _sklearn_StandardScaler.__doc__
 
@@ -254,7 +254,6 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         self.copy = copy
         self.with_mean = with_mean
         self.with_std = with_std
-        self._need_to_finalize = False
 
     _onedal_incremental_basic_statistics = staticmethod(onedal_IncrementalBasicStatistics)
 
@@ -310,8 +309,7 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
     _onedal_cpu_supported = _onedal_supported
     _onedal_gpu_supported = _onedal_supported
 
-    def _onedal_finalize_fit(self, queue=None):
-        assert hasattr(self, "_onedal_estimator")
+    def _onedal_finalize_fit(self):
         self._onedal_estimator.finalize_fit()
 
         xp, _ = get_namespace(self._onedal_estimator.mean_)
@@ -323,8 +321,7 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         variance[self._onedal_estimator.min_ == self._onedal_estimator.max_] = 0.0
         self.mean_ = mean
         self.var_ = variance
-        # sklearn's _is_constant_feature bound, with the input dtype's eps instead of
-        # its hard-coded float64 eps.
+        # Bound from sklearn's _is_constant_feature, using the input dtype's eps.
         eps = xp.finfo(variance.dtype).eps
         constant_mask = variance <= n * eps * variance + (n * mean * eps) ** 2
         self.scale_ = _handle_zeros_in_scale(
@@ -336,22 +333,17 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
             if not self.with_mean:
                 self.mean_ = None
 
-        self._need_to_finalize = False
-
-    def _onedal_partial_fit(
-        self, X, y=None, sample_weight=None, queue=None, check_input=True
-    ):
+    def _onedal_partial_fit(self, X, y=None, sample_weight=None, queue=None):
         xp, _, device = get_namespace_and_device(X)
-        # In sklearn, check_input is used to enforce validation.
-        if check_input:
-            X = validate_data(
-                self,
-                X,
-                dtype=[xp.float64, xp.float32],
-                ensure_all_finite=False,
-            )
+        X = validate_data(
+            self,
+            X,
+            dtype=[xp.float64, xp.float32],
+            ensure_all_finite=False,
+        )
 
-        # The scalar scikit-learn's partial_fit gives; it counts in floats from 1.8.
+        # Same scalar type as sklearn's n_samples_seen_: a float from 1.8, unless
+        # with_mean and with_std are both False.
         dtype = xp.int64
         if sklearn_check_version("1.8") and (self.with_mean or self.with_std):
             dtype = _max_precision_float_dtype(xp, device)
@@ -363,31 +355,15 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         )
 
         self._onedal_estimator.partial_fit(X, queue=queue)
-        self._need_to_finalize = True
-
-    def _onedal_fit(self, X, y=None, sample_weight=None, queue=None):
-        xp, _ = get_namespace(X)
-        X = validate_data(
-            self,
-            X,
-            dtype=[xp.float64, xp.float32],
-            ensure_all_finite=False,
-        )
-
-        # Execute partial fit just once on the entire dataset.
-        self._onedal_partial_fit(X, queue=queue, check_input=False)
-
-        # Must compute the actual class attributes from the oneDAL values.
         self._onedal_finalize_fit()
 
+    def _onedal_fit(self, X, y=None, sample_weight=None, queue=None):
+        self._onedal_partial_fit(X, queue=queue)
         return self
 
     def partial_fit(self, X, y=None, sample_weight=None):
         self._validate_params()
-        # Later batches go to scikit-learn, which reads the statistics directly.
-        if getattr(self, "_need_to_finalize", False):
-            self._onedal_finalize_fit()
-        # This batch falls back, so the backend would keep only the first batch.
+        # Later batches fall back, so drop the backend that only saw the first batch.
         if hasattr(self, "n_samples_seen_") and hasattr(self, "_onedal_estimator"):
             del self._onedal_estimator
 
@@ -406,9 +382,6 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
 
     def fit(self, X, y=None, sample_weight=None):
         self._validate_params()
-        # Clear all previous state on either branch. _reset finalizes a pending
-        # oneDAL partial_fit through the scale_ property before deleting it.
-        self._reset()
         if hasattr(self, "_onedal_estimator"):
             del self._onedal_estimator
 
@@ -430,46 +403,3 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
 
     fit.__doc__ = _sklearn_StandardScaler.fit.__doc__
     partial_fit.__doc__ = _sklearn_StandardScaler.partial_fit.__doc__
-
-    # Fitted attributes are finalized lazily after oneDAL partial fits.
-    @property
-    def mean_(self):
-        if hasattr(self, "_onedal_estimator") and self._need_to_finalize:
-            self._onedal_finalize_fit()
-        return self._mean_
-
-    @mean_.setter
-    def mean_(self, value):
-        self._mean_ = value
-
-    @mean_.deleter
-    def mean_(self):
-        del self._mean_
-
-    @property
-    def var_(self):
-        if hasattr(self, "_onedal_estimator") and self._need_to_finalize:
-            self._onedal_finalize_fit()
-        return self._var_
-
-    @var_.setter
-    def var_(self, value):
-        self._var_ = value
-
-    @var_.deleter
-    def var_(self):
-        del self._var_
-
-    @property
-    def scale_(self):
-        if hasattr(self, "_onedal_estimator") and self._need_to_finalize:
-            self._onedal_finalize_fit()
-        return self._scale_
-
-    @scale_.setter
-    def scale_(self, value):
-        self._scale_ = value
-
-    @scale_.deleter
-    def scale_(self):
-        del self._scale_
