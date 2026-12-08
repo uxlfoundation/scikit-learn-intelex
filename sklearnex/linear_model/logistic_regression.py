@@ -583,7 +583,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
 
         return y
 
-    def _onedal_predict_proba(self, X, queue=None):
+    def _onedal_predict_proba(self, X, queue=None, *, method_name="predict_proba"):
         if queue is None or queue.sycl_device.is_cpu:
             self._error_out_on_incompatible_devices(X, "predict_proba")
             return daal4py_predict(self, X, "computeClassProbabilities")
@@ -599,7 +599,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         )
 
         if sklearn_check_version("1.9"):
-            check_same_namespace(X, self, attribute="coef_", method="predict_proba")
+            check_same_namespace(X, self, attribute="coef_", method=method_name)
 
         if not hasattr(self, "_onedal_estimator"):
             self._onedal_gpu_initialize_from_coefs()
@@ -623,7 +623,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             self._error_out_on_incompatible_devices(X, "predict_log_proba")
             return daal4py_predict(self, X, "computeClassLogProbabilities")
 
-        y_proba = self._onedal_predict_proba(X, queue)
+        y_proba = self._onedal_predict_proba(X, queue, method_name="predict_log_proba")
         xp, _ = get_namespace(X)
 
         if y_proba.dtype == xp.float32:
