@@ -18,7 +18,7 @@ from functools import partial
 
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
 from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
-from sklearn.preprocessing._data import _handle_zeros_in_scale
+from sklearn.preprocessing._data import _handle_zeros_in_scale, _is_constant_feature
 from sklearn.utils._array_api import (
     _max_precision_float_dtype,
     get_namespace,
@@ -321,9 +321,7 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         variance[self._onedal_estimator.min_ == self._onedal_estimator.max_] = 0.0
         self.mean_ = mean
         self.var_ = variance
-        # Bound from sklearn's _is_constant_feature, using the input dtype's eps.
-        eps = xp.finfo(variance.dtype).eps
-        constant_mask = variance <= n * eps * variance + (n * mean * eps) ** 2
+        constant_mask = _is_constant_feature(variance, mean, n)
         self.scale_ = _handle_zeros_in_scale(
             xp.sqrt(variance), copy=False, constant_mask=constant_mask
         )
