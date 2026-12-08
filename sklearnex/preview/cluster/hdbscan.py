@@ -105,7 +105,8 @@ def _onedal_metric(metric, metric_params, algorithm):
     Parameters
     ----------
     metric : str or callable
-        The ``metric`` parameter of the estimator.
+        The ``metric`` parameter of the estimator. Anything that is not a key of
+        ``_METRIC_ALIASES``, callables included, gives None.
     metric_params : dict or None
         The ``metric_params`` parameter of the estimator.
     algorithm : str
@@ -413,9 +414,7 @@ if daal_check_version((2026, "P", 300)):
             # so scikit-learn runs on a host copy and returns NumPy like other fallbacks
             host = copy(self)
             host.labels_ = _transfer_to_host(self.labels_)[1][0]
-            return _sklearn_HDBSCAN.dbscan_clustering(
-                host, cut_distance, min_cluster_size
-            )
+            return super(HDBSCAN, host).dbscan_clustering(cut_distance, min_cluster_size)
 
         dbscan_clustering.__doc__ = _sklearn_HDBSCAN.dbscan_clustering.__doc__
 
