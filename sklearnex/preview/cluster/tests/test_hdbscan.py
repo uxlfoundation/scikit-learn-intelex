@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse as sp
+from sklearn.cluster import HDBSCAN as _sklearn_HDBSCAN
 
 from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
@@ -230,8 +231,6 @@ def _fit_both(X, X_sklearn=None, **params):
     expected, result : HDBSCAN or Exception
         The fitted estimators, or what each of them raised.
     """
-    from sklearn.cluster import HDBSCAN as _sklearn_HDBSCAN
-
     from sklearnex.preview.cluster import HDBSCAN
 
     params.setdefault("copy", False)
@@ -1132,8 +1131,6 @@ def test_hdbscan_non_finite_outputs_follow_input(dataframe, queue, dtype):
 @pytest.mark.allow_sklearn_fallback
 def test_hdbscan_fallback_with_array_api_input(dataframe, queue, with_array_api):
     """A fallback runs scikit-learn on host, which returns NumPy arrays."""
-    from sklearn.cluster import HDBSCAN as _sklearn_HDBSCAN
-
     from sklearnex.preview.cluster import HDBSCAN
 
     X = _grouped_data()
