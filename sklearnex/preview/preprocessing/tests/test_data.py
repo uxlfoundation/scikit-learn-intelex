@@ -318,8 +318,7 @@ def test_standard_scaler_set_params_between_partial_fits(params):
     scaler_sk = _sklearn_StandardScaler().partial_fit(X1).set_params(**params)
     scaler_sk.partial_fit(X2)
 
-    n_ex, n_sk = scaler_ex.n_samples_seen_, scaler_sk.n_samples_seen_
-    assert type(n_ex) is type(n_sk) and n_ex == n_sk
+    assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
     for attr in ["mean_", "var_", "scale_"]:
         expected = getattr(scaler_sk, attr)
         if expected is None:

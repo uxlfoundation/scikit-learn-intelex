@@ -20,7 +20,6 @@ from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
 from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
 from sklearn.preprocessing._data import _handle_zeros_in_scale, _is_constant_feature
 from sklearn.utils._array_api import (
-    _max_precision_float_dtype,
     get_namespace,
     get_namespace_and_device,
 )
@@ -362,11 +361,7 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         self._onedal_estimator.partial_fit(X, queue=queue)
 
         n_samples = X.shape[0] if first_pass else int(self.n_samples_seen_) + X.shape[0]
-        # Same scalar type as sklearn's n_samples_seen_: a float from 1.8, unless
-        # with_mean and with_std are both False.
-        dtype = xp.int64
-        if sklearn_check_version("1.8") and (self.with_mean or self.with_std):
-            dtype = _max_precision_float_dtype(xp, device)
+        dtype = xp.int64 if sample_weight is None else X.dtype
         self.n_samples_seen_ = xp.asarray([n_samples], dtype=dtype, device=device)[0]
 
         self._onedal_finalize_fit()
