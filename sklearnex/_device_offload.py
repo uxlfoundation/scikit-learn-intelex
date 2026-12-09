@@ -149,7 +149,9 @@ def dispatch(
                 return branches["onedal"](obj, *args, **kwargs, queue=queue)
             elif sklearn_array_api and backend is False:
                 if not _sklearn_allowed(obj):
-                    raise RuntimeError("Desired functionality is not available via oneDAL")
+                    raise RuntimeError(
+                        "Desired functionality is not available via oneDAL"
+                    )
                 patching_status.write_log(transferred_to_host=False)
                 return branches["sklearn"](obj, *args, **kwargs)
 
