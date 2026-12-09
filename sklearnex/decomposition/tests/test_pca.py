@@ -36,6 +36,7 @@ from onedal.tests.utils._dataframes_support import (
     _as_numpy,
     _convert_to_dataframe,
     dpnp_available,
+    dpnp_to_strict_working,
     get_dataframes_and_queues,
     skip_array_api_strict_readonly,
     torch_available,
@@ -50,6 +51,21 @@ if dpnp_available:
     import dpnp
 if torch_available:
     import torch
+
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import (
+        get_namespace_and_device,
+        move_estimator_to,
+        move_to,
+    )
+
+    from sklearnex.tests.utils.misc import (
+        assert_public_attributes_are_in_namespace,
+        assert_same_attributes,
+        assert_same_namespace,
+    )
+
+CSR_ARRAY = sp.csr_array if hasattr(sp, "csr_array") else sp.csr_matrix
 
 
 @pytest.fixture
@@ -158,26 +174,40 @@ def test_changed_estimated_attributes(with_array_api, dataframe, queue):
 
 
 @pytest.mark.allow_sklearn_fallback
-def test_create_model_behavior():
+@pytest.mark.parametrize("n_components", [None, 2])
+def test_create_model_behavior(n_components):
     # verify that fit fallbacks does not break ``transform`` as the oneDAL
     # model is generated JIT
 
     X, _ = load_iris(return_X_y=True)
     # generate a onedal estimator
-    est = PCA(n_components=3)
+    est = PCA(n_components=n_components, svd_solver="covariance_eigh")
     X_trans = est.fit_transform(X)
 
     # force data to sparse for a fallback to sklearn
-    X_sp = sp.csr_matrix(X)
+    X_sp = CSR_ARRAY(X)
     est.fit(X_sp)
     # In the case of a fallback, the model should be set to none by clobbered
     # fitted attributes
-    assert est._onedal_estimator._onedal_model is None
+    assert not hasattr(est, "_onedal_estimator")
 
     X_trans_sparse = est.transform(X)
-    # use allclose as data was fit with sklearn and onedal on the same data
-    # but using different backends
+    assert hasattr(est._onedal_estimator, "_onedal_model")
     assert_allclose(X_trans, X_trans_sparse)
+
+
+# This test assumes that sparse 'transform' will not be supported by oneDAL,
+# should be changed to something else if it becomes supported
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("n_components", [None, 2])
+def test_unsupported_prediction_fallback(n_components):
+    X, _ = load_iris(return_X_y=True)
+    est = PCA(n_components=n_components, svd_solver="covariance_eigh").fit(X)
+    tf = est.transform(X)
+    assert hasattr(est, "_onedal_estimator")
+    X_sp = CSR_ARRAY(X)
+    tf_sp = est.transform(X_sp)
+    np.testing.assert_almost_equal(tf_sp, tf)
 
 
 @pytest.mark.skipif(
@@ -305,3 +335,104 @@ def test_transform_output_pandas_polars_input(
     with ctx:
         pca = PCA(n_components=3).fit(X)
         assert_transform_output_matches_default(pca, X, transform_output, method)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.skipif(
+    not sklearn_check_version("1.9"),
+    reason="Functionality introduced in later sklearn versions",
+)
+@pytest.mark.skipif(
+    not _package_check_version("2.2", np.__version__),
+    reason="Requires more recent NumPy version",
+)
+@pytest.mark.parametrize(
+    "array_input_like",
+    [np.arange(1), array_api_strict.arange(1)]
+    + (
+        [dpnp.arange(1, device="gpu")]
+        if dpnp_available and is_sycl_device_available("gpu")
+        else []
+    )
+    # Note: 'move_to' has issues with Torch inputs
+    # in older sklearn versions.
+    + (
+        [torch.arange(1, device="xpu")]
+        if torch_available and torch_xpu_available and sklearn_check_version("1.10")
+        else []
+    ),
+)
+@pytest.mark.parametrize(
+    "array_move_like",
+    [np.arange(1), array_api_strict.arange(1)]
+    + (
+        [dpnp.arange(1, device="gpu")]
+        if dpnp_available and is_sycl_device_available("gpu")
+        else []
+    )
+    + (
+        [torch.arange(1, device="xpu")]
+        if torch_available and torch_xpu_available and sklearn_check_version("1.10")
+        else []
+    ),
+)
+@pytest.mark.parametrize("with_fallback", [False, True])
+def test_pca_move_estimator_to(
+    array_input_like, array_move_like, with_fallback, with_array_api
+):
+    if (
+        isinstance(array_move_like, array_api_strict._array_object.Array)
+        and dpnp_available
+        and isinstance(array_input_like, dpnp.ndarray)
+        and not dpnp_to_strict_working
+    ):
+        pytest.skip()
+
+    rng = np.random.default_rng(seed=123)
+    X = rng.standard_normal(size=(20, 3), dtype=np.float32)
+
+    xp_in, _, device_in = get_namespace_and_device(array_input_like)
+    X_in = move_to(X, xp=xp_in, device=device_in)
+
+    xp_move, _, device_move = get_namespace_and_device(array_move_like)
+    X_move = move_to(X, xp=xp_move, device=device_move)
+
+    tf = PCA(
+        **(
+            {"svd_solver": "randomized", "power_iteration_normalizer": "QR"}
+            if with_fallback
+            else {"svd_solver": "covariance_eigh"}
+        )
+    ).fit(X_in)
+
+    if not with_fallback:
+        assert hasattr(tf, "_onedal_estimator")
+    else:
+        assert not hasattr(tf, "_onedal_estimator")
+
+    tf_moved = move_estimator_to(tf, xp=xp_move, device=device_move)
+    assert_same_attributes(tf_moved, tf)
+    assert_public_attributes_are_in_namespace(tf, xp_in, device_in)
+    assert_public_attributes_are_in_namespace(tf_moved, xp_move, device_move)
+
+    transf = tf.transform(X_in)
+    inv_transf = tf.inverse_transform(transf)
+    cov = tf.get_covariance()
+
+    transf_moved = tf_moved.transform(X_move)
+    inv_transf_moved = tf_moved.inverse_transform(transf_moved)
+    cov_moved = tf_moved.get_covariance()
+
+    assert_same_namespace(transf, array_input_like)
+    assert_same_namespace(transf_moved, array_move_like)
+    np.testing.assert_allclose(_as_numpy(transf_moved), _as_numpy(transf), atol=1e-6)
+
+    assert_same_namespace(inv_transf, array_input_like)
+    assert_same_namespace(inv_transf_moved, array_move_like)
+    np.testing.assert_allclose(
+        _as_numpy(inv_transf_moved), _as_numpy(inv_transf), atol=1e-6
+    )
+
+    assert_same_namespace(cov, array_input_like)
+    assert_same_namespace(cov_moved, array_move_like)
+    np.testing.assert_allclose(_as_numpy(cov_moved), _as_numpy(cov), atol=1e-6)

@@ -92,6 +92,12 @@ bool check_dlpack_oneAPI_device(const DLDeviceType& device) {
     return false;
 }
 
+py::object covert_to_torch_rowmajor(const py::object& obj) {
+    py::module_ array_api_compat = py::module_::import("array_api_compat");
+    py::object xp = array_api_compat.attr("array_namespace")(obj);
+    return xp.attr("asarray")(obj, "copy"_a = true);
+}
+
 py::object regenerate_layout(const py::object& obj) {
     // attempt to use native python commands to get a C- or F-contiguous array
     py::object copy;
@@ -101,6 +107,9 @@ py::object regenerate_layout(const py::object& obj) {
     else if (py::hasattr(obj, "__array_namespace__")) {
         const auto space = obj.attr("__array_namespace__")();
         copy = space.attr("asarray")(obj, "copy"_a = true);
+    }
+    else if (py::hasattr(obj, "__torch_dispatch__")) {
+        copy = covert_to_torch_rowmajor(obj);
     }
     else {
         throw std::runtime_error("Wrong strides");

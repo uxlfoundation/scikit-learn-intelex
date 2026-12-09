@@ -113,7 +113,5 @@ class PCA(metaclass=ABCMeta):
         self.explained_variance_ = eigenvalues_[0, ...]
         self.explained_variance_ratio_ = var_ratio[0, ...]
 
-        if self._onedal_model is not None:
-            self._onedal_model = None
-
+        self._onedal_model = self._create_model(queue)
         return self
