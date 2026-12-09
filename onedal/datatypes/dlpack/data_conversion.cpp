@@ -335,10 +335,10 @@ py::capsule construct_dlpack(const dal::table& input,
         // not a versioned tensor, in a state of deprecation by dlmc
         DLManagedTensor* dlm =
             construct_dlpack_tensor<DLManagedTensor>(array,
-                                                     homogen_input.get_row_count(),
-                                                     homogen_input.get_column_count(),
-                                                     homogen_input.get_metadata().get_data_type(0),
-                                                     homogen_input.get_data_layout(),
+                                                     row_count,
+                                                     column_count,
+                                                     dtype,
+                                                     layout,
                                                      copy);
         // create capsule
         capsule = py::capsule(static_cast<void*>(dlm), "dltensor", free_capsule);
