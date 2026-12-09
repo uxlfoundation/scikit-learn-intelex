@@ -333,13 +333,13 @@ py::capsule construct_dlpack(const dal::table& input,
     if (max_version.is_none() ||
         max_version.cast<py::tuple>()[0].cast<int>() < DLPACK_MAJOR_VERSION) {
         // not a versioned tensor, in a state of deprecation by dlmc
-        DLManagedTensor* dlm = construct_dlpack_tensor<DLManagedTensor>(array,
-                                                                        row_count,
-                                                                        column_count,
-                                                                        dtype,
-                                                                        layout,
-                                                                        copy);
-
+        DLManagedTensorVersioned* dlmv =
+            construct_dlpack_tensor<DLManagedTensorVersioned>(array,
+                                                              row_count,
+                                                              column_count,
+                                                              dtype,
+                                                              layout,
+                                                              copy);
         // create capsule
         capsule = py::capsule(static_cast<void*>(dlm), "dltensor", free_capsule);
     }
