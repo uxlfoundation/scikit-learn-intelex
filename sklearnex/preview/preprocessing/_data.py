@@ -49,6 +49,9 @@ __check_kwargs = {
 
 _check_array = partial(check_array, **__check_kwargs)
 
+# Older oneDAL merges batch variances imprecisely when |mean| >> std.
+_onedal_merges_batches = daal_check_version((2026, "P", 400))
+
 
 @enable_array_api
 @control_n_jobs(decorated_methods=["fit", "partial_fit", "_onedal_finalize_fit"])
@@ -268,9 +271,8 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
                 [
                     (not is_sparse(X), "Sparse input is not supported"),
                     (sample_weight is None, "sample_weight is not supported"),
-                    # Older oneDAL merges batch variances imprecisely when |mean| >> std.
                     (
-                        not continuing or daal_check_version((2026, "P", 400)),
+                        not continuing or _onedal_merges_batches,
                         "partial_fit after the first batch requires oneDAL >= 2026.4",
                     ),
                     (
@@ -397,6 +399,9 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
 
     def fit(self, X, y=None, sample_weight=None):
         self._validate_params()
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
+
         dispatch(
             self,
             "fit",

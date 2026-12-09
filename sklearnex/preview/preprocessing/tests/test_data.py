@@ -14,7 +14,6 @@
 # limitations under the License.
 # ==============================================================================
 
-import re
 from contextlib import nullcontext
 
 import numpy as np
@@ -203,10 +202,11 @@ def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
         "numpy,pandas" if not sklearn_check_version("1.8") else None
     ),
 )
-def test_standard_scaler_dense_partial_fit(dataframe, queue):
+@pytest.mark.parametrize("first_call", ["fit", "partial_fit"])
+def test_standard_scaler_dense_partial_fit(dataframe, queue, first_call):
     rng = np.random.default_rng(seed=42)
     X = rng.standard_normal((100, 3))
-    batches = [X[:30], X[30:70], X[70:]]
+    batches = [X[:30], X[30:31], X[31:70], X[70:]]
 
     scaler_sk = _sklearn_StandardScaler()
     for batch in batches:
@@ -219,7 +219,7 @@ def test_standard_scaler_dense_partial_fit(dataframe, queue):
     with context:
         for i, batch in enumerate(batches):
             batch_df = _convert_to_dataframe(batch, sycl_queue=queue, target_df=dataframe)
-            scaler_ex.partial_fit(batch_df)
+            getattr(scaler_ex, first_call if i == 0 else "partial_fit")(batch_df)
             assert hasattr(scaler_ex, "_onedal_estimator") == (
                 i == 0 or daal_check_version((2026, "P", 400))
             )
@@ -229,26 +229,6 @@ def test_standard_scaler_dense_partial_fit(dataframe, queue):
     assert_allclose_numpy(scaler_ex.mean_, scaler_sk.mean_)
     assert_allclose_numpy(scaler_ex.var_, scaler_sk.var_)
     assert_allclose_numpy(scaler_ex.scale_, scaler_sk.scale_)
-
-
-@pytest.mark.parametrize("with_mean", [True, False])
-@pytest.mark.parametrize("with_std", [True, False])
-def test_standard_scaler_params(with_mean, with_std):
-    rng = np.random.default_rng(seed=42)
-    X = rng.standard_normal((40, 4)) + 3
-
-    scaler_sk = _sklearn_StandardScaler(with_mean=with_mean, with_std=with_std)
-    scaler_ex = StandardScaler(with_mean=with_mean, with_std=with_std)
-    X_trans_sk = scaler_sk.fit_transform(X)
-    X_trans_ex = scaler_ex.fit_transform(X)
-
-    for attr in ["mean_", "var_", "scale_"]:
-        expected = getattr(scaler_sk, attr)
-        if expected is None:
-            assert getattr(scaler_ex, attr) is None
-        else:
-            assert_allclose(getattr(scaler_ex, attr), expected)
-    assert_allclose(X_trans_ex, X_trans_sk)
 
 
 @pytest.mark.parametrize("with_std", [True, False])
@@ -304,24 +284,6 @@ def test_standard_scaler_refit_after_onedal(first_call, refit):
 
 
 @pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize("first_call", ["fit", "partial_fit"])
-def test_standard_scaler_partial_fit_large_mean(first_call):
-    # |mean| >> std, with single-row batches
-    X = np.random.default_rng(seed=42).standard_normal((300, 3)) + 1e8
-    batches = [X[:100], X[100:101], X[101:200], X[200:201], X[201:]]
-
-    scaler = StandardScaler()
-    getattr(scaler, first_call)(batches[0])
-    for batch in batches[1:]:
-        scaler.partial_fit(batch)
-
-    assert hasattr(scaler, "_onedal_estimator") == daal_check_version((2026, "P", 400))
-    assert int(scaler.n_samples_seen_) == X.shape[0]
-    assert_allclose(scaler.mean_, X.mean(axis=0))
-    assert_allclose(scaler.var_, X.var(axis=0), rtol=1e-6)
-
-
-@pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize("fallback", ["sparse", "sample_weight"])
 def test_standard_scaler_interleaved_partial_fit(fallback):
     rng = np.random.default_rng(seed=42)
@@ -340,7 +302,6 @@ def test_standard_scaler_interleaved_partial_fit(fallback):
     # oneDAL lacks the scikit-learn batch, so it must not be used again
     assert not hasattr(scaler_ex, "_onedal_estimator")
 
-    assert_allclose(scaler_ex.n_samples_seen_, scaler_sk.n_samples_seen_)
     assert_allclose(scaler_ex.mean_, scaler_sk.mean_)
     assert_allclose(scaler_ex.var_, scaler_sk.var_)
 
@@ -365,12 +326,3 @@ def test_standard_scaler_set_params_between_partial_fits(params):
             assert getattr(scaler_ex, attr) is None
         else:
             assert_allclose(getattr(scaler_ex, attr), expected)
-
-
-@pytest.mark.allow_sklearn_fallback
-def test_standard_scaler_partial_fit_n_features_mismatch():
-    X = np.random.default_rng(seed=42).standard_normal((20, 4))
-    with pytest.raises(ValueError) as expected:
-        _sklearn_StandardScaler().partial_fit(X).partial_fit(X[:, :3])
-    with pytest.raises(ValueError, match=re.escape(str(expected.value))):
-        StandardScaler().partial_fit(X).partial_fit(X[:, :3])

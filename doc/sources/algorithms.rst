@@ -337,6 +337,18 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Infinite values are not supported.
+   * - :obj:`sklearn.preprocessing.StandardScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Missing values,
+       infinite values, non-numeric inputs, sample weights, and single-row inputs to
+       ``fit`` or a first ``partial_fit`` are not supported. With |onedal| older than
+       2026.4, ``partial_fit`` calls after the first one are not supported. After a
+       ``fit`` or ``partial_fit`` call falls back to |sklearn|, later ``partial_fit``
+       calls also fall back until a ``fit`` runs on |onedal|.
+       Attributes computed on |onedal| from float32 data are float32 and accumulated in
+       float32, so they are less precise than in |sklearn| when the absolute mean is
+       much larger than the standard deviation.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:
@@ -372,17 +384,6 @@ Other Tasks
        - ``multi_class`` != `None`
      - Only binary ``y_true`` is supported
      - 
-   * - :obj:`sklearn.preprocessing.StandardScaler`
-     - All parameters are supported
-     - Only dense data is supported. Missing values and infinite values are not supported.
-       Non-numeric inputs, and single-row inputs to ``fit`` or a first ``partial_fit``
-       call, are not supported.
-     - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
-       fall back to |sklearn|. With |onedal| older than 2026.4, ``partial_fit`` calls
-       after the first one also fall back. Once a ``partial_fit`` call falls back, later
-       ones do too until the next ``fit``.
-       With float32 input, the ``mean_``, ``var_`` and ``scale_`` attributes will be
-       float32 rather than float64.
 
 on GPU
 ------
@@ -657,6 +658,18 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Infinite values are not supported.
+   * - :obj:`sklearn.preprocessing.StandardScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Missing values,
+       infinite values, non-numeric inputs, sample weights, and single-row inputs to
+       ``fit`` or a first ``partial_fit`` are not supported. With |onedal| older than
+       2026.4, ``partial_fit`` calls after the first one are not supported. After a
+       ``fit`` or ``partial_fit`` call falls back to |sklearn|, later ``partial_fit``
+       calls also fall back until a ``fit`` runs on |onedal|.
+       Attributes computed on |onedal| from float32 data are float32 and accumulated in
+       float32, so they are less precise than in |sklearn| when the absolute mean is
+       much larger than the standard deviation.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:
@@ -664,17 +677,6 @@ Other Tasks
        - Dense data
        - CSR sparse matrices
      - Sample weights are **not** supported for CSR data format.
-   * - :obj:`sklearn.preprocessing.StandardScaler`
-     - All parameters are supported
-     - Only dense data is supported. Missing values and infinite values are not supported.
-       Non-numeric inputs, and single-row inputs to ``fit`` or a first ``partial_fit``
-       call, are not supported.
-     - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
-       fall back to |sklearn|. With |onedal| older than 2026.4, ``partial_fit`` calls
-       after the first one also fall back. Once a ``partial_fit`` call falls back, later
-       ones do too until the next ``fit``.
-       With float32 input, the ``mean_``, ``var_`` and ``scale_`` attributes will be
-       float32 rather than float64.
 
 .. _spmd-support:
 

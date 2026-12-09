@@ -38,7 +38,7 @@ deselected_tests:
   - tests/test_common.py::test_callback_support
   - preprocessing/tests/test_data.py::test_standard_scaler_callback_support
 
-  # sklearnex keeps float32 input in float32; these tests assume float64 accumulators
+  # sklearnex keeps float32 input in float32; these tests expect float64 attributes or accumulation
   - preprocessing/tests/test_data.py::test_standard_scaler_dtype[False-None]
   - preprocessing/tests/test_data.py::test_standard_scaler_near_constant_features[None-float32-
 
