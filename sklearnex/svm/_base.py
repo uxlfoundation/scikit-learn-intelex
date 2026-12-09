@@ -438,7 +438,7 @@ class BaseSVM(oneDALEstimator):
             # come up with some better heuristic to determine when it will be
             # beneficial to use oneDAL in such cases.
             X = data[0]
-            daal_ready = patching_status.and_conditions(
+            dal_ready = patching_status.and_conditions(
                 [
                     (
                         isinstance(self.kernel, str)
@@ -456,7 +456,7 @@ class BaseSVM(oneDALEstimator):
                     ),
                 ]
             )
-            if not daal_ready:
+            if not dal_ready:
                 return patching_status
             patching_status.and_conditions(
                 [
