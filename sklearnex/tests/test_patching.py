@@ -646,6 +646,7 @@ def test_special_estimator_patching_array_api(
     # Falls back to scikit-learn, with data transferred to NumPy and
     # attributes left as such. Should be revisited once on-the-fly
     # attribute movements are implemented.
+    # TODO: remove this once sklearn removes this argument (planned for sklearn1.11)
     if "SVC(probability=True)" in estimator:
         pytest.skip()
 
