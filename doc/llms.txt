@@ -32,6 +32,7 @@ Key facts:
 ## Advanced
 
 - [Distributed mode (SPMD)](https://uxlfoundation.github.io/scikit-learn-intelex/latest/distributed-mode.html): multi-GPU distributed estimators via MPI and `sklearnex.spmd`
+- [Distributed mode on CPU (daal4py)](https://uxlfoundation.github.io/scikit-learn-intelex/latest/distributed_daal4py.html): multi-process CPU distributed computing through the deprecated daal4py module
 - [Non-scikit-learn algorithms](https://uxlfoundation.github.io/scikit-learn-intelex/latest/non-scikit-algorithms.html): estimators without a scikit-learn analog, e.g. basic statistics
 - [Model builders for GBT](https://uxlfoundation.github.io/scikit-learn-intelex/latest/model_builders.html): converting XGBoost, LightGBM, and CatBoost models for faster inference
 - [Model builders for logistic regression](https://uxlfoundation.github.io/scikit-learn-intelex/latest/logistic_model_builder.html): serving logistic regression models trained elsewhere
@@ -40,7 +41,10 @@ Key facts:
 
 - [About](https://uxlfoundation.github.io/scikit-learn-intelex/latest/about.html): project background, scikit-learn version support policy, benchmarks
 - [Samples](https://uxlfoundation.github.io/scikit-learn-intelex/latest/samples.html): Jupyter notebook examples
+- [Tutorials and case studies](https://uxlfoundation.github.io/scikit-learn-intelex/latest/tutorials.html): external tutorials and articles
 - [daal4py API reference](https://uxlfoundation.github.io/scikit-learn-intelex/latest/daal4py.html): deprecated lower-level API
 - [Building from source](https://uxlfoundation.github.io/scikit-learn-intelex/latest/building-from-source.html): contributor build instructions
+- [How to contribute](https://uxlfoundation.github.io/scikit-learn-intelex/latest/contribute.html): contribution process and guidelines
+- [oneDAL documentation](https://uxlfoundation.github.io/oneDAL/): the underlying C++ library (distinct from the legacy DAAL interface used by daal4py)
 - [Support](https://uxlfoundation.github.io/scikit-learn-intelex/latest/support.html): issues and discussions
 - [Source code](https://github.com/uxlfoundation/scikit-learn-intelex): GitHub repository
