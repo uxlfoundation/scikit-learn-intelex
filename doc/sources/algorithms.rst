@@ -333,6 +333,10 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Infinite values are not supported.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:
@@ -649,6 +653,10 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Infinite values are not supported.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:
@@ -895,6 +903,10 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Infinite values are not supported.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:

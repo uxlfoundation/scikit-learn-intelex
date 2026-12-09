@@ -92,5 +92,7 @@ Current list of preview estimators:
      - Yes
    * - :obj:`sklearn.linear_model.LogisticRegressionCV`
      - Yes
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - Yes
    * - :obj:`sklearn.preprocessing.StandardScaler`
      - Yes
