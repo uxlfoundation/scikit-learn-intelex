@@ -1,0 +1,46 @@
+# Extension for Scikit-learn (sklearnex)
+
+> Extension for Scikit-learn (`scikit-learn-intelex`, import name `sklearnex`) is a free, open-source accelerator for scikit-learn built on the oneDAL library. It subclasses scikit-learn estimators and replaces selected computations with optimized oneDAL routines on CPU and (via SYCL) GPU, falling back to stock scikit-learn for unsupported parameters or data. It is a UXL Foundation project, formerly Intel Extension for Scikit-learn.
+
+Key facts:
+
+- Install with `pip install scikit-learn-intelex` or `conda install -c conda-forge scikit-learn-intelex`. GPU execution additionally needs the `scikit-learn-intelex-gpu` package and Intel GPU drivers.
+- Two usage modes: call `sklearnex.patch_sklearn()` before importing from `sklearn` (patching), or import estimators directly from `sklearnex` modules, e.g. `from sklearnex.cluster import DBSCAN`.
+- Only listed estimators and parameter combinations are accelerated; everything else silently runs stock scikit-learn. Set `SKLEARNEX_VERBOSE=INFO` to see which implementation ran.
+- GPU offload: `with sklearnex.config_context(target_offload="gpu"): ...`, or pass GPU arrays (dpnp, torch XPU tensors) with `SCIPY_ARRAY_API=1` and `config_context(array_api_dispatch=True)`.
+- `n_jobs` sets oneDAL threads (oneTBB). By default all available threads are used, unlike scikit-learn. Estimators are not meant to be run from parallel Python threads; use process-based parallelism.
+- The `daal4py` module is deprecated in favor of `sklearnex`.
+
+## Docs
+
+- [Quick start](https://uxlfoundation.github.io/scikit-learn-intelex/latest/index.html): install and minimal CPU/GPU usage examples
+- [Installation](https://uxlfoundation.github.io/scikit-learn-intelex/latest/installation.html): pip, conda, and GPU package installation, supported platforms
+- [Patching](https://uxlfoundation.github.io/scikit-learn-intelex/latest/patching.html): `patch_sklearn`, `unpatch_sklearn`, `is_patched_instance`, selective and global patching
+- [Supported algorithms](https://uxlfoundation.github.io/scikit-learn-intelex/latest/algorithms.html): which estimators and parameters are accelerated on CPU and GPU, and the conditions that trigger fallback
+- [Unsupported features](https://uxlfoundation.github.io/scikit-learn-intelex/latest/unsupported.html): scikit-learn features that do not work or behave differently
+- [GPU support](https://uxlfoundation.github.io/scikit-learn-intelex/latest/oneapi-gpu.html): device requirements and ways to run on GPU
+- [Configuration contexts](https://uxlfoundation.github.io/scikit-learn-intelex/latest/config-contexts.html): `config_context` and `set_config` options such as `target_offload`
+- [Array API support](https://uxlfoundation.github.io/scikit-learn-intelex/latest/array_api.html): passing dpnp arrays or torch tensors to estimators, which estimators support it, and fallback options such as `allow_fallback_to_host`
+- [Supported input types](https://uxlfoundation.github.io/scikit-learn-intelex/latest/input-types.html): NumPy, pandas, SciPy sparse, and array API inputs
+- [Verbose mode](https://uxlfoundation.github.io/scikit-learn-intelex/latest/verbose.html): logging which implementation and device ran each call
+- [Parallelism](https://uxlfoundation.github.io/scikit-learn-intelex/latest/parallelism.html): `n_jobs` semantics and threading
+- [Additional parameters](https://uxlfoundation.github.io/scikit-learn-intelex/latest/additional_parameters.html): parameters and behaviors that differ from scikit-learn, e.g. histogram-based random forests
+- [Serialization](https://uxlfoundation.github.io/scikit-learn-intelex/latest/serialization.html): pickling fitted estimators
+- [Preview functionality](https://uxlfoundation.github.io/scikit-learn-intelex/latest/preview.html): `sklearnex.preview` estimators enabled via `SKLEARNEX_PREVIEW`
+- [FAQ](https://uxlfoundation.github.io/scikit-learn-intelex/latest/faq.html): relationship to scikit-learn, drop-in compatibility, version support
+
+## Advanced
+
+- [Distributed mode (SPMD)](https://uxlfoundation.github.io/scikit-learn-intelex/latest/distributed-mode.html): multi-GPU distributed estimators via MPI and `sklearnex.spmd`
+- [Non-scikit-learn algorithms](https://uxlfoundation.github.io/scikit-learn-intelex/latest/non-scikit-algorithms.html): estimators without a scikit-learn analog, e.g. basic statistics
+- [Model builders for GBT](https://uxlfoundation.github.io/scikit-learn-intelex/latest/model_builders.html): converting XGBoost, LightGBM, and CatBoost models for faster inference
+- [Model builders for logistic regression](https://uxlfoundation.github.io/scikit-learn-intelex/latest/logistic_model_builder.html): serving logistic regression models trained elsewhere
+
+## Optional
+
+- [About](https://uxlfoundation.github.io/scikit-learn-intelex/latest/about.html): project background, scikit-learn version support policy, benchmarks
+- [Samples](https://uxlfoundation.github.io/scikit-learn-intelex/latest/samples.html): Jupyter notebook examples
+- [daal4py API reference](https://uxlfoundation.github.io/scikit-learn-intelex/latest/daal4py.html): deprecated lower-level API
+- [Building from source](https://uxlfoundation.github.io/scikit-learn-intelex/latest/building-from-source.html): contributor build instructions
+- [Support](https://uxlfoundation.github.io/scikit-learn-intelex/latest/support.html): issues and discussions
+- [Source code](https://github.com/uxlfoundation/scikit-learn-intelex): GitHub repository
