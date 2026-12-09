@@ -148,7 +148,7 @@ class BaseSVM(ABC):
             max_iter = 10000 if self.max_iter == -1 else self.max_iter
             self.n_iter_ = max(1, max_iter)
 
-        # Not applicable to regressors, nor binary classifiers, nor older oneDAL versions
+        # Not applicable to regressors, nor binary classifiers, nor oneDAL<2026.3
         self.n_support_per_class_ = getattr(result.model, "n_support_per_class", None)
         if self.n_support_per_class_ is not None:
             if self.n_support_per_class_.shape[0]:
