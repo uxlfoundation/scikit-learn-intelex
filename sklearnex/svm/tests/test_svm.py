@@ -40,8 +40,10 @@ from onedal.tests.utils._dataframes_support import (
     _convert_to_dataframe,
     dpnp_available,
     get_dataframes_and_queues,
+    host_df_modules,
+    host_df_to_torch_working,
+    mixed_device_params,
     torch_available,
-    torch_xpu_available,
 )
 from onedal.tests.utils._device_selection import (
     get_queues,
@@ -512,22 +514,8 @@ def test_svm_mixed_array_namespaces(
     not is_sycl_device_available("gpu"), reason="Test checks GPU-specific functionality."
 )
 @pytest.mark.parametrize(
-    "X_xp, X_device",
-    ([(torch, "cpu")] if torch_xpu_available else [])
-    + ([(dpnp, "cpu")] if dpnp_available else []),
-)
-@pytest.mark.parametrize(
-    "y_xp, y_device",
-    ([(torch, "xpu"), (torch, "cpu")] if torch_xpu_available else [])
-    + ([(dpnp, "gpu"), (dpnp, "cpu")] if dpnp_available else [])
-    + [(pd, None)],
-)
-@pytest.mark.parametrize(
-    "w_xp, w_device",
-    [(None, None)]
-    + ([(torch, "xpu"), (torch, "cpu")] if torch_xpu_available else [])
-    + ([(dpnp, "gpu"), (dpnp, "cpu")] if dpnp_available else [])
-    + [(pd, None)],
+    "X_xp, X_device, y_xp, y_device, w_xp, w_device",
+    mixed_device_params(include_host_df_y=True, include_weight=True, x_devices=("cpu",)),
 )
 @pytest.mark.parametrize(
     "estimator_class",
@@ -541,7 +529,11 @@ def test_svr_mixed_devices(
 ):
     # Re-enable this once bug in scikit-learn is solved:
     # https://github.com/scikit-learn/scikit-learn/issues/34046
-    if (torch_available and X_xp is torch) and (y_xp is pd or w_xp is pd):
+    if (
+        not host_df_to_torch_working
+        and (torch_available and X_xp is torch)
+        and (y_xp in host_df_modules or w_xp in host_df_modules)
+    ):
         pytest.skip("Bug in scikit-learn")
     from sklearnex import svm
 
@@ -553,12 +545,12 @@ def test_svr_mixed_devices(
     w = rng.standard_gamma(1, size=X.shape[0]) if w_xp is not None else None
 
     X = X_xp.asarray(X, device=X_device)
-    if y_xp is pd:
-        y = pd.Series(y)
+    if y_xp in host_df_modules:
+        y = y_xp.Series(y)
     else:
         y = y_xp.asarray(y, device=y_device)
-    if w_xp is pd:
-        w = pd.Series(w)
+    if w_xp in host_df_modules:
+        w = w_xp.Series(w)
     elif w_xp is not None:
         w = w_xp.asarray(w, device=w_device)
 
@@ -576,15 +568,7 @@ def test_svr_mixed_devices(
     not is_sycl_device_available("gpu"), reason="Test checks GPU-specific functionality."
 )
 @pytest.mark.parametrize(
-    "X_xp, X_device",
-    ([(torch, "xpu"), (torch, "cpu")] if torch_xpu_available else [])
-    + ([(dpnp, "gpu"), (dpnp, "cpu")] if dpnp_available else []),
-)
-@pytest.mark.parametrize(
-    "y_xp, y_device",
-    ([(torch, "xpu"), (torch, "cpu")] if torch_xpu_available else [])
-    + ([(dpnp, "gpu"), (dpnp, "cpu")] if dpnp_available else [])
-    + [(pd, None)],
+    "X_xp, X_device, y_xp, y_device", mixed_device_params(include_host_df_y=True)
 )
 def test_svc_mixed_devices(X_xp, X_device, y_xp, y_device, with_array_api):
     from sklearnex.svm import SVC
@@ -596,17 +580,27 @@ def test_svc_mixed_devices(X_xp, X_device, y_xp, y_device, with_array_api):
     y = rng.integers(2, size=X.shape[0])
 
     X = X_xp.asarray(X, device=X_device)
-    if y_xp is pd:
-        y = pd.Series(np.array(["a", "b"])[y])
+    if y_xp in host_df_modules:
+        y = y_xp.Series(np.array(["a", "b"])[y])
     else:
         y = y_xp.asarray(y, device=y_device)
 
     model.fit(X, y)
     pred = model.predict(X)
-    if y_xp is pd:
+    if y_xp in host_df_modules:
         assert isinstance(pred, np.ndarray)
     else:
         assert pred.__class__ == y.__class__
     decision_scores = model.decision_function(X)
     assert decision_scores.__class__ == X.__class__
     _ = model.score(X, y)
+
+
+def test_sparse_support_vectors_retain_shape():
+    from sklearnex.svm import SVC
+
+    X, y = make_classification(n_samples=20, n_features=5, random_state=123)
+    X = np.c_[X, np.zeros((X.shape[0], 10))]
+    X_sp = csr_class(X, shape=X.shape)
+    model = SVC().fit(X_sp, y)
+    assert model.support_vectors_.shape[1] == X.shape[1]

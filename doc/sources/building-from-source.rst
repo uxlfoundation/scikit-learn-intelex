@@ -20,11 +20,9 @@ Building from Source
 Components
 ----------
 
-The |sklearnex| predominantly functions as a frontend to the |onedal| by leveraging it as a backend for |sklearn| calls. In order to build the |sklearnex|, it's necessary to have a version of the |onedal| as a shared library already built somewhere along with its headers - for example, by using the Python packages ``dal`` + ``dal-devel`` (conda) / ``daal`` + ``daal-devel`` (PyPI), or the system-wide `offline installer <https://www.intel.com/content/www/us/en/developer/tools/oneapi/onedal-download.html>`__, or by `building oneDAL from source <https://github.com/uxlfoundation/oneDAL/blob/main/INSTALL.md>`__.
+The |sklearnex| predominantly functions as a frontend to the |onedal| by leveraging it as a backend for |sklearn| calls. In order to build the |sklearnex|, it's necessary to have a version of the |onedal| as a shared library already built somewhere along with its headers - for example, by using the Python packages ``dal`` + ``dal-devel``, or the system-wide `offline installer <https://www.intel.com/content/www/us/en/developer/tools/oneapi/onedal-download.html>`__, or by `building oneDAL from source <https://github.com/uxlfoundation/oneDAL/blob/main/INSTALL.md>`__.
 
-.. note:: Python packages ``dal`` (conda) and ``daal`` (PyPI) provide the same components, but due to naming availability in these repositories, they are distributed under different names.
-
-.. note:: When installing the |onedal| through ``pip`` or ``conda``, the files required for running on GPU are contained in a different package ``dal-gpu`` / ``daal-gpu``, while the standalone intallers, APT/YUM packages and others have the required files for GPU in the same package.
+.. note:: When installing the |onedal| through ``pip`` or ``conda``, the files required for running on GPU are contained in a different package ``dal-gpu``, while the standalone intallers, APT/YUM packages and others have the required files for GPU in the same package.
 
 As a library, the |sklearnex| consists of a Python codebase with Python extension modules written in C++ and Cython, with some of those modules being optional. These extension modules require compilation before being used, for which a C++ compiler along with other dependencies is required. In the case of GPU-related modules, a SYCL compiler (such as `Intel's DPC++ <https://www.intel.com/content/www/us/en/developer/tools/oneapi/dpc-compiler.html>`__) is required, and in the case of distributed mode, whether on CPU or on GPU, an MPI backend is required, such as `Intel MPI <https://www.intel.com/content/www/us/en/developer/tools/oneapi/mpi-library.html>`__.
 
@@ -64,7 +62,7 @@ To install the necessary Python dependencies:
 Non-Python dependencies
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-Apart from Python libraries and from the |onedal| (version ``2021.4`` or higher), the following dependencies are needed in order to compile the |sklearnex|:
+Apart from Python libraries and from the |onedal| (version ``2025.0`` or higher), the following dependencies are needed in order to compile the |sklearnex|:
 
 - A C++ compiler.
 - clang-format.
@@ -244,14 +242,15 @@ Environment variables
 
 The following environment variables can be used to control setup aspects:
 
-- ``SKLEARNEX_VERSION``: sets the package version.
+- ``SKLEARNEX_VERSION``: sets the ``__version__`` attribute for the ``sklearnex`` module. Note that the ``onedal_py_*`` and ``daal4py`` modules instead determine their ``__version__`` string at runtime according to the version from |onedal| that gets loaded.
 - ``DALROOT``: sets the |onedal| path.
 - ``MKLROOT``: path to the oneMKL runtime libraries, which are used for the DPC module. This variable is optional and only has an effect when using the option ``abs-rpath`` on Linux* (see the rest of this page for details).
 - ``MPIROOT``: sets the path to the MPI library. If this variable is not set but ``I_MPI_ROOT`` is found, will use ``I_MPI_ROOT`` instead. Not used when using ``NO_DIST=1``.
 - ``NO_DIST``: set to '1', 'yes' or alike to build without support for distributed mode. Note that distributed mode in the ``sklearnex`` module requires building with DPC++ support.
 - ``NO_STREAM``: set to '1', 'yes' or alike to build without support for streaming mode.
-- ``NO_DPC``: set to '1', 'yes' or alike to build without support of the |onedal| DPC++ interfaces (GPU). Note that building the DPC++ component (default) of this library requires also the DPC++ components of the |onedal| (packages ``dal-gpu`` / ``daal-gpu`` if installing it from ``conda`` or ``pip``).
+- ``NO_DPC``: set to '1', 'yes' or alike to build without support of the |onedal| DPC++ interfaces (GPU). Note that building the DPC++ component (default) of this library requires also the DPC++ components of the |onedal| (packages ``dal-gpu`` if installing it from ``conda`` or ``pip``).
 - ``MAKEFLAGS``: the last `-j` flag determines the number of threads for building the onedal extension. It will default to the number of CPU threads when not set.
+- ``SKLEARNEX_NO_ABS_RPATH``: set to a non-empty value to cancel the ``--abs-rpath`` option and to omit the MPI library folders from the rpath of ``daal4py.mpi_transceiver``, leaving only relative (``$ORIGIN``-based) entries in the resulting shared objects. Intended for builds whose artifacts are redistributed, where absolute paths from the build machine do not exist on the target. Note that ``conda`` interpreters carry an additional ``-Wl,-rpath`` entry pointing at the build environment in ``LDSHARED``/``LDCXXSHARED`` and in ``$LDFLAGS``; those are outside the control of this option and require post-processing of the built objects to remove.
 
 .. note:: The ``-j`` flag in the ``MAKEFLAGS`` environment variable is superseded in ``setup.py`` modes which support the ``--parallel`` and ``-j`` command line flags.
 
@@ -262,6 +261,7 @@ The following additional arguments are accepted in calls to the ``setup.py`` scr
 
 - ``--abs-rpath`` (Linux*-only): will make it add the absolute path to the |onedal| shared objects (``.so`` files) to the rpath of the |sklearnex| shared object files in order to load them automatically, as well as the absolute path to the oneMKL shared objects (required for the DPC and SPMD modules only) if defined by environment variable ``$MKLROOT``. This is not necessary when installing through ``pip`` or ``conda``, but can be helpful for development purposes when using a from-source build of the |onedal| that resides in a custom folder, as it won't assume that its files will be found under default system paths.
 - ``--debug``: builds modules with debugging symbols and assertions enabled. Note that on Windows*, this will only add debugging symbols for the ``_onedal_py`` extension modules, but not for the ``daal4py`` extension module.
+- ``--free-threading``: builds the ``daal4py`` module and the |onedal| backends in their free-threaded configuration. It defaults to whether the interpreter running the build is itself free-threaded, so it is only needed when building for a free-threaded interpreter from a GIL-enabled one.
 - ``--using-lld`` (Linux*-only): makes the setup script avoid passing arguments that are not supported by LLVM's LLD linker, such as strong stack protection. This flag is required when building with the LLD linker (which can be achieved by setting environment variable ``$LDFLAGS="-fuse-ld=lld"``), but note that it **does not make the build script use LLD**, only avoids adding arguments that it doesn't support.
 
 Apart from these, standard arguments recognized by the build libraries can also be passed in the same call - for example, to install without checking for dependencies:
@@ -346,30 +346,43 @@ Building with ASan
 
 In order to use AddressSanitizer (ASan) together with the |sklearnex|, it's necessary to:
 
-- Build both the |onedal| and the |sklearnex| with ASan and with debugging symbols (otherwise error traces will not be very informative).
+- Build both the |onedal| and the |sklearnex| with ASan and with debugging symbols (otherwise error traces will not be very informative). Note that adding debug symbols to the Python modules requires passing argument ``--debug`` to ``setup.py``.
 - Preload the ASan runtime when executing the Python process that imports ``sklearnex`` or ``daal4py``.
 - Optionally, configure Python to use ``malloc`` as default allocator to reduce the number of false-positive leak reports.
+- Optionally, set compilation flag ``-O0`` or ``-Og`` for better debuggability.
 
 See the `instructions on the oneDAL repository <https://github.com/uxlfoundation/oneDAL/blob/main/INSTALL.md>`__ for building the library from source with ASAN enabled.
 
-When building this library, the system's default compiler is used unless specified otherwise through variables such as ``$CXX``. In order to avoid issues with incompatible runtimes of ASan, one might want to change the compiler to ICX if the |onedal| was built with ICX (the default for it).
+When building this library, the system's default compiler is used unless specified otherwise through variables such as ``$CXX``. In order to avoid issues with incompatible runtimes of ASan, one might want to change the compiler to ICX if the |onedal| was built with ICX (the default for it), or otherwise use the same compiler to build both libraries.
 
 The compiler and flags to build with both ASan and debug symbols can be controlled through environment variables - **assuming a Linux\* system** (ASan on Windows* has not been tested):
 
 .. code-block:: bash
 
-    export CC="icx -fsanitize=address -g"
-    export CXX="icpx -fsanitize=address -g"
+    export CC="icx -fsanitize=address -g -O0"
+    export CXX="icpx -fsanitize=address -g -O0"
 
-.. hint:: The Cython module ``daal4py`` that gets built through ``build_ext`` does not do incremental compilation, so one might want to add ``ccache`` into the compiler call for development purposes - e.g. ``CXX="ccache icx -fsanitize=address -g"``.
-
-The ASan runtime used by ICX is the same as the one by Clang. It's possible to preload the ASan runtime for GNU if that's the system's default through e.g. ``$LD_PRELOAD=libasan.so`` or similar. However, one might need to specifically pass the paths from Clang to get the same ASan runtime as for oneDAL if that is not the system's default compiler:
+or, if building with GCC (remember to add ``NO_DPC=1`` and ``NO_DIST=1``):
 
 .. code-block:: bash
 
-    export LD_PRELOAD="$(clang -print-file-name=libclang_rt.asan-x86_64.so)"
+    export CC="gcc -fsanitize=address -g -O0"
+    export CXX="g++ -fsanitize=address -g -O0"
 
-.. note:: This requires both ``clang`` and its runtime libraries to be installed. If using toolkits from ``conda-forge``, then using ``libclang_rt`` requires installing package ``compiler-rt``, in addition to ``clang`` and ``clangxx``. One might also want to install ``llvm-tools`` for enhanced debugging outputs.
+
+.. hint:: The Cython module ``daal4py`` that gets built through ``build_ext`` does not do incremental compilation, so one might want to add ``ccache`` into the compiler call for development purposes - e.g. ``CXX="ccache icx -fsanitize=address -g -O0"``.
+
+The ASan runtime used by ICX is the same as the one by Clang, but they might expect different file names depending on versions. It's possible to preload the ASan runtime from GNU if that's the system's default through e.g. ``$LD_PRELOAD=libasan.so`` or similar. However, one might need to specifically pass the paths from ICX / Clang to get the same ASan runtime as for oneDAL if that is not the system's default compiler:
+
+.. code-block:: bash
+
+    export LD_PRELOAD="$(icx -print-file-name=libclang_rt.asan.so)" # if using ICX
+    export LD_PRELOAD="$(clang -print-file-name=libclang_rt.asan-x86_64.so)" # if using CLANG
+    export LD_PRELOAD="$(gcc -print-file-name=libasan.so)".so # if using GCC
+
+.. note:: For ICX, this requires both ``clang`` and its runtime libraries to be installed. If using toolkits from ``conda-forge``, then using ``libclang_rt`` requires installing package ``compiler-rt``, in addition to ``clang`` and ``clangxx``. One might also want to install ``llvm-tools`` for enhanced debugging outputs.
+
+.. note:: For GCC, if installed from conda-forge (``conda install gcc gxx`` or ``conda install c-compiler cxx-compiler``), this requires additionally installing package ``libsanitizer``. If installed from other sources such as Linux package managers, might require ``libasan``, which is usually a transitive dependency of compiler toolkits.
 
 Then, the Python memory allocator can be set to ``malloc`` like this:
 
@@ -383,11 +396,26 @@ Putting it all together, the earlier examples building the library in-place and 
 .. code-block:: bash
 
     source <path to ASan-enabled oneDAL env.sh>
-    CC="ccache icx -fsanitize=address -g" CXX="ccache icpx -fsanitize=address -g" \
-        python setup.py build_ext --inplace --force --abs-rpath
-    CC="icx -fsanitize=address -g" CXX="icpx -fsanitize=address -g" \
-        python setup.py build --abs-rpath
-    LD_PRELOAD="$(clang -print-file-name=libclang_rt.asan-x86_64.so)" \
+    CC="ccache icx -fsanitize=address -g -O0" CXX="ccache icpx -fsanitize=address -g -O0" \
+        python setup.py build_ext --inplace --force --debug --abs-rpath
+    CC="icx -fsanitize=address -g -O0" CXX="icpx -fsanitize=address -g -O0" \
+        python setup.py build --debug --abs-rpath
+    LD_PRELOAD="$(icx -print-file-name=libclang_rt.asan.so)" \
+    PYTHONMALLOC=malloc PYTHONPATH=$(pwd) \
+        python <python file.py>
+
+Or with GCC:
+
+.. code-block:: bash
+
+    source <path to ASan-enabled oneDAL env.sh>
+    CC="ccache gcc -fsanitize=address -g -O0" CXX="ccache g++ -fsanitize=address -g -O0" \
+    NO_DPC=1 NO_DIST=1 \
+        python setup.py build_ext --inplace --force --debug --abs-rpath
+    CC="gcc -fsanitize=address -g -O0" CXX="g++ -fsanitize=address -g -O0" \
+    NO_DPC=1 NO_DIST=1 \
+        python setup.py build --debug --abs-rpath
+    LD_PRELOAD="$(gcc -print-file-name=libasan.so)" \
     PYTHONMALLOC=malloc PYTHONPATH=$(pwd) \
         python <python file.py>
 

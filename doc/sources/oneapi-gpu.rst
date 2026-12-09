@@ -59,7 +59,7 @@ On Windows, GPU drivers for iGPUs and dGPUs include the required Intel Compute R
 
 For datacenters, see further instructions `here <https://www.intel.com/content/www/us/en/developer/articles/system-requirements/oneapi-dpcpp/2025.html#inpage-nav-2-1-1>`__.
 
-On Linux, some distributions - namely Ubuntu Desktop 25.04 and higher, and Fedora Workstation 42 and higher - come with the compute runtime for iGPUs and dGPUs preinstalled, while others require installing them separately.
+On Linux, some distributions - namely Ubuntu Desktop 25.04 and higher, and Fedora Workstation 42 and higher - come with the compute runtime for iGPUs and dGPUs (but not for datacenter devices) preinstalled, while others require installing them separately. For Ubuntu server, or if not already pre-installed in an Ubuntu system, see `this link <https://dgpu-docs.intel.com/installation-guides/installing-packages-from-the-intel-ppa.html>`__ for installation instructions (recommended to use the Intel PPA packages).
 
 Debian systems require installing package ``intel-opencl-icd`` (along with its dependencies such as ``intel-compute-runtime`` and ``intel-graphics-compiler``), which is available from Debian's ``main`` repository: ::
 
@@ -182,6 +182,37 @@ Example:
                model.fit(X, y)
                pred = model.predict(X)
 
+The result from a model that was fitted under ``target_offload`` can be moved to
+a different device under :doc:`array API <array_api>` using the function
+``sklearn.utils._array_api.move_estimator_to`` when supported, but this function
+must be called outside of the configuration context or with the ``target_offload``
+option disabled. The resulting moved estimator will also need to be used without
+``target_offload`` - example:
+
+.. code-block:: python
+
+    import os
+    os.environ["SCIPY_ARRAY_API"] = "1"
+    
+    import numpy as np
+    from sklearnex import config_context
+    from sklearnex.linear_model import LinearRegression
+    from sklearn.datasets import make_regression
+    from sklearn.utils._array_api import move_estimator_to
+    X, y = make_regression()
+    model_gpu = LinearRegression()
+
+    # If fitted under `target_offload="gpu"`, should
+    # always be used under the same option
+    with config_context(target_offload="gpu"):
+        model_gpu.fit(X, y)
+        pred = model_gpu.predict(X)
+    
+    # If the estimator is to be moved, the move should
+    # happen without `target_offload`, and the result
+    # should also be used without it
+    model_cpu = move_estimator_to(model_gpu, xp=np, device="cpu")
+    pred_cpu = model_cpu.predict(X)
 
 .. warning::
     When using ``target_offload``, operations on a fitted model must be executed under a context or global option with the same device or queue where the model was fitted - meaning: a model fitted on GPU cannot make predictions on CPU, and vice-versa. Note that upon serialization and subsequent deserialization of models, data is moved to the CPU.
@@ -261,35 +292,3 @@ See :doc:`array_api` for details, instructions, and limitations. Example:
 
 .. note::
     Not all estimator classes in the |sklearnex| support array API objects - see the list of :ref:`estimators with array API support <array_api_estimators>` for details.
-
-DPNP Arrays
-~~~~~~~~~~~
-
-As a special case, GPU arrays from |dpnp| can be used without enabling array API in estimators with :ref:`array API support <array_api_estimators>`, but note that using this alternative without array API enabled always involves data movement to host and back, thus not being the most efficient route in computational terms and **not recommended**.
-
-Example:
-
-.. code-block:: python
-
-    import numpy as np
-    import dpnp
-    from sklearnex import config_context
-    from sklearnex.linear_model import LinearRegression
-
-    rng = np.random.default_rng(seed=123)
-    X_np = rng.standard_normal(size=(100, 10), dtype=np.float32)
-    y_np = rng.standard_normal(size=100, dtype=np.float32)
-
-    X = dpnp.array(X_np, device="gpu")
-    y = dpnp.array(y_np, device="gpu")
-
-    model = LinearRegression()
-    model.fit(X, y)
-
-
-Note that, if array API had been enabled, the snippet above would use the data as-is on the device where it resides, but without array API, it implies data movements using the SYCL queue contained by those objects.
-
-.. note::
-    All the input data for an algorithm must reside on the same device when not using array API.
-
-When a |dpnp_array| on GPU is passed as input but the operation is not supported on GPU, the operation may be executed on CPU instead - see :doc:`config-contexts` for more details.

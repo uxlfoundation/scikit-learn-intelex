@@ -18,15 +18,15 @@ import numbers
 import warnings
 from functools import partial
 
-import numpy as np
 from sklearn.base import BaseEstimator, clone
 from sklearn.covariance import EmpiricalCovariance as _sklearn_EmpiricalCovariance
 from sklearn.utils import gen_batches
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils._param_validation import Interval
 from sklearn.utils.validation import _num_features, check_is_fitted
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
-from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
+from daal4py.sklearn._utils import sklearn_check_version
 from daal4py.sklearn.metrics import pairwise_distances
 from onedal.covariance import (
     IncrementalEmpiricalCovariance as onedal_IncrementalEmpiricalCovariance,
@@ -34,15 +34,10 @@ from onedal.covariance import (
 from onedal.utils._array_api import _is_numpy_namespace
 
 from .._config import config_context
-from .._device_offload import (
-    dispatch,
-    support_input_format,
-    support_sycl_format,
-    wrap_output_data,
-)
+from .._device_offload import dispatch, support_input_format, wrap_output_data
 from .._utils import PatchingConditionsChain, _add_inc_serialization_note
 from ..base import oneDALEstimator
-from ..utils._array_api import _pinvh, enable_array_api, get_namespace, log_likelihood
+from ..utils._array_api import _pinvh, enable_array_api, log_likelihood
 from ..utils.validation import validate_data
 
 if sklearn_check_version("1.9"):
@@ -158,11 +153,6 @@ class IncrementalEmpiricalCovariance(oneDALEstimator, BaseEstimator):
         self._onedal_estimator.finalize_fit()
         self._need_to_finalize = False
 
-        if not daal_check_version((2024, "P", 400)) and self.assume_centered:
-            xp, _ = get_namespace(self._onedal_estimator.location_)
-            location = self._onedal_estimator.location_[None, :]
-            self._onedal_estimator.covariance_ += xp.dot(location.T, location)
-            self._onedal_estimator.location_ = xp.zeros_like(xp.squeeze(location))
         if self.store_precision:
             self.precision_ = _pinvh(
                 self._onedal_estimator.covariance_, check_finite=False
@@ -323,12 +313,9 @@ class IncrementalEmpiricalCovariance(oneDALEstimator, BaseEstimator):
         return self
 
     @wrap_output_data
-    @support_sycl_format
     def score(self, X_test, y=None):
 
         check_is_fitted(self)
-        # Only covariance evaluated for get_namespace due to dpnp
-        # support without array_api_dispatch
         if sklearn_check_version("1.9"):
             check_same_namespace(X_test, self, attribute="covariance_", method="score")
         xp, _ = get_namespace(X_test, self.covariance_)
@@ -346,7 +333,7 @@ class IncrementalEmpiricalCovariance(oneDALEstimator, BaseEstimator):
         est = clone(self)
         est.set_params(assume_centered=True)
 
-        # test_cov is a numpy array, but calculated on device
+        # ensure test_cov shares X's namespace and device before log_likelihood
         test_cov = est.fit(X - self.location_).covariance_
         if not _is_numpy_namespace(xp):
             test_cov = xp.asarray(test_cov, device=X_test.device)
@@ -355,16 +342,11 @@ class IncrementalEmpiricalCovariance(oneDALEstimator, BaseEstimator):
         return res
 
     @wrap_output_data
-    @support_sycl_format
     def error_norm(self, comp_cov, norm="frobenius", scaling=True, squared=True):
         # equivalent to the sklearn implementation but written for array API
         # in the case of numpy-like inputs it will use sklearn's version instead.
         # This can be deprecated if/when sklearn makes the equivalent array API enabled.
-        # This includes a validate_data call and an unusual call to get_namespace in
-        # order to also support dpnp without array_api_dispatch.
         check_is_fitted(self)
-        # Only covariance evaluated for get_namespace due to dpnp
-        # support without array_api_dispatch
         if sklearn_check_version("1.9"):
             check_same_namespace(
                 comp_cov, self, attribute="covariance_", method="error_norm"
@@ -406,7 +388,6 @@ class IncrementalEmpiricalCovariance(oneDALEstimator, BaseEstimator):
         return result
 
     # expose sklearnex pairwise_distances if mahalanobis distance eventually supported
-    @support_sycl_format
     def mahalanobis(self, X):
         # This must be done as ```support_input_format``` is insufficient for array API
         # support when attributes are non-numpy.
@@ -418,12 +399,6 @@ class IncrementalEmpiricalCovariance(oneDALEstimator, BaseEstimator):
         xp, _ = get_namespace(X, precision, loc)
         # do not check dtype, done in pairwise_distances
         X_in = validate_data(self, X, reset=False)
-
-        if not _is_numpy_namespace(xp) and isinstance(X_in, np.ndarray):
-            # corrects issues with respect to dpnp support without array_api_dispatch
-            X_in = X
-            loc = xp.asarray(loc, device=X.device)
-            precision = xp.asarray(precision, device=X.device)
 
         with config_context(assume_finite=True):
             try:

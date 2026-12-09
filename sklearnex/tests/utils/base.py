@@ -14,12 +14,16 @@
 # limitations under the License.
 # ==============================================================================
 
+import os
 import platform
 import subprocess
 from functools import partial
 from inspect import Parameter, getattr_static, isclass, signature
 
 import numpy as np
+import pandas as pd
+import polars as pl
+from numpy.testing import assert_allclose
 from scipy import sparse as sp
 from sklearn import clone
 from sklearn.base import (
@@ -35,9 +39,16 @@ from sklearn.neighbors._base import KNeighborsMixin
 from sklearn.utils.validation import check_is_fitted
 
 from onedal.datatypes import from_table, to_table
-from onedal.tests.utils._dataframes_support import _convert_to_dataframe
-from sklearnex import get_patch_map, patch_sklearn, sklearn_is_patched, unpatch_sklearn
+from onedal.tests.utils._dataframes_support import _as_numpy, _convert_to_dataframe
+from sklearnex import (
+    config_context,
+    get_patch_map,
+    patch_sklearn,
+    sklearn_is_patched,
+    unpatch_sklearn,
+)
 from sklearnex.basic_statistics import BasicStatistics, IncrementalBasicStatistics
+from sklearnex.dispatcher import _is_preview_enabled
 from sklearnex.dummy import DummyRegressor
 from sklearnex.linear_model import LogisticRegression
 from sklearnex.neighbors import (
@@ -47,6 +58,34 @@ from sklearnex.neighbors import (
     NearestNeighbors,
 )
 from sklearnex.svm import SVC, NuSVC
+
+# Single source of truth for whether the centralized tests are running with preview
+# estimators in scope. It is read once at import so that the estimator dictionaries
+# below and the design rule checks cannot disagree about it mid-session.
+PREVIEW_ENABLED: bool = _is_preview_enabled()
+
+# This is meant to be enabled whenever centralized tests are run.
+# They all import from this file so this ensures it gets enabled
+# before patching happens when running tests by name.
+os.environ["SKLEARNEX_ENABLE_DUMMY"] = "1"
+
+
+def is_preview_exempt(obj) -> bool:
+    """Whether a preview estimator is excused from the repository-wide design rules.
+
+    Parameters
+    ----------
+    obj : class or instance
+        sklearn or sklearnex estimator
+
+    Returns
+    -------
+    bool
+        True when ``obj`` is defined in ``sklearnex.preview`` and preview mode is
+        not enabled. Enabling preview mode holds preview estimators to the same
+        design rules as the rest of sklearnex.
+    """
+    return "preview" in obj.__module__ and not PREVIEW_ENABLED
 
 
 def _load_all_models(with_sklearnex=True, estimator=True):
@@ -281,7 +320,7 @@ def call_method(estimator, method, X, y, **kwargs):
         ]
     )
 
-    if method == "inverse_transform":
+    if method == "inverse_transform" and hasattr(estimator, "n_components_"):
         # PCA's inverse_transform takes (n_samples, n_components)
         data = (
             (X[:, : estimator.n_components_],)
@@ -453,3 +492,30 @@ class DummyEstimator(BaseEstimator):
         returned_X = from_table(X_table, like=X)
 
         return returned_X
+
+
+def assert_transform_output_matches_default(estimator, X, transform_output, method):
+    """The polars/pandas transform_output wrapping must preserve the values of the
+    default (un-wrapped) output, independent of input type/device. Both ways of
+    requesting it -- the ``transform_output`` config and ``set_output`` on the
+    estimator -- are checked."""
+    default = _as_numpy(getattr(estimator, method)(X))
+    expected_type = pl.DataFrame if transform_output == "polars" else pd.DataFrame
+
+    # 1) global config_context(transform_output=...)
+    with config_context(transform_output=transform_output):
+        out = getattr(estimator, method)(X)
+    assert isinstance(out, expected_type)
+    assert_allclose(out.to_numpy(), default, rtol=1e-5, atol=1e-5)
+
+    # 2) per-estimator set_output(transform=...). Restore the original config
+    # afterwards -- set_output("default") would *pin* it and override (1) on a
+    # later call with the same estimator.
+    original_config = getattr(estimator, "_sklearn_output_config", {}).copy()
+    estimator.set_output(transform=transform_output)
+    try:
+        out = getattr(estimator, method)(X)
+        assert isinstance(out, expected_type)
+        assert_allclose(out.to_numpy(), default, rtol=1e-5, atol=1e-5)
+    finally:
+        estimator._sklearn_output_config = original_config

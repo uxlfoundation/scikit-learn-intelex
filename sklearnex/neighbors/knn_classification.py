@@ -18,6 +18,7 @@ from sklearn.metrics import accuracy_score
 from sklearn.neighbors._classification import (
     KNeighborsClassifier as _sklearn_KNeighborsClassifier,
 )
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils.multiclass import check_classification_targets
 from sklearn.utils.validation import check_is_fitted
 
@@ -29,7 +30,7 @@ from onedal.neighbors import KNeighborsClassifier as onedal_KNeighborsClassifier
 from onedal.utils._array_api import _is_numpy_namespace
 
 from .._device_offload import dispatch, wrap_output_data
-from ..utils._array_api import enable_array_api, get_namespace
+from ..utils._array_api import enable_array_api
 from ..utils.validation import validate_data
 from .common import KNeighborsDispatchingBase
 
@@ -83,6 +84,9 @@ class KNeighborsClassifier(KNeighborsDispatchingBase, _sklearn_KNeighborsClassif
         else:
             xp, is_array_api = get_namespace(X)
             device = getattr(X, "device", None)
+
+        if "_onedal_estimator" in self.__dict__:
+            del self.__dict__["_onedal_estimator"]
 
         dispatch(
             self,
@@ -178,10 +182,14 @@ class KNeighborsClassifier(KNeighborsDispatchingBase, _sklearn_KNeighborsClassif
             multi_output=True,
         )
 
-        # Process classification targets before passing to onedal
         self._process_classification_targets(X, y, skip_validation=False)
+        self._fit_onedal_estimator(queue=queue)
+        self._save_attributes()
 
-        # Call onedal backend
+    def _fit_onedal_estimator(self, queue=None):
+        X = self._fit_X
+        y = self._y
+
         onedal_params = {
             "n_neighbors": self.n_neighbors,
             "weights": self.weights,
@@ -204,11 +212,9 @@ class KNeighborsClassifier(KNeighborsDispatchingBase, _sklearn_KNeighborsClassif
         self._onedal_estimator._shape = self._shape
 
         # Reshape encoded labels for C++ backend (always needs (-1, 1) shape)
-        fit_y = xp.reshape(self._y, (-1, 1))
+        xp, _ = get_namespace(y)
+        fit_y = xp.reshape(y, (-1, 1))
         self._onedal_estimator.fit(X, fit_y, queue=queue)
-
-        # Post-processing
-        self._save_attributes()
 
     def _process_classification_targets(self, X, y, skip_validation=False):
         """Process classification targets and set class-related attributes.

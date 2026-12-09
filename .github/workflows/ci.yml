@@ -30,9 +30,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DPCTL_VERSION: 0.22.1
-  DPNP_VERSION: 0.20.0
-  DPCTL_PY_VERSIONS: '3.10\|3.14'
+  DPCTL_VERSION: 0.23.0
+  DPNP_VERSION: 0.21.0
+  DPCTL_PY_VERSIONS: '3.11\|3.14'
   UXL_PYTHONVERSION: "3.13"
   UXL_SKLEARNVERSION: "1.6"
   ONEDAL_REPO: "uxlfoundation/oneDAL"
@@ -40,7 +40,7 @@ env:
 jobs:
 
   onedal_nightly:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     name: Identify oneDAL nightly
     timeout-minutes: 2
 
@@ -66,21 +66,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - PYTHON_VERSION: "3.10"
+          - PYTHON_VERSION: "3.11"
             SKLEARN_VERSION: "1.6"
-          - PYTHON_VERSION: "3.13"
-            SKLEARN_VERSION: "1.8"
           - PYTHON_VERSION: "3.14"
+            SKLEARN_VERSION: "1.8"
+          - PYTHON_VERSION: "3.15"
             SKLEARN_VERSION: "1.9"
     name: LinuxNightly/venv Python${{ matrix.PYTHON_VERSION }}_Sklearn${{ matrix.SKLEARN_VERSION }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
 
     steps:
       - name: Checkout Scikit-learn-intelex
         uses: actions/checkout@v7
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.PYTHON_VERSION }}  
       - name: Download oneDAL build artifact
@@ -113,10 +113,11 @@ jobs:
           if [[ -z $DPCFLAG ]]; then echo "SKLEARNEX_GCOV=1" >> "$GITHUB_ENV"; fi
       - name: apt-get
         run: sudo apt-get update
-      - name: dpcpp installation
+      - name: oneAPI dependencies installation
         run: |
           # This CI system yields oneAPI dependencies from the oneDAL repository
           bash .ci/env/apt.sh dpcpp
+          bash .ci/env/apt.sh mkl
       - name: describe system
         run: |
           source /opt/intel/oneapi/setvars.sh
@@ -139,9 +140,8 @@ jobs:
           source .github/scripts/activate_components.sh
           bash .ci/scripts/setup_sklearn.sh ${{ matrix.SKLEARN_VERSION }}
           pip install --upgrade -r requirements-test.txt
-          # pyyaml is needed for .circleci/deselect_tests.py, which is used in run_sklearn_tests.sh
-          pip install pyyaml
-          if [ "${{ steps.set-env.outputs.DPCFLAG }}" == "" ]; then pip install dpctl==${{ env.DPCTL_VERSION }} dpnp==${{ env.DPNP_VERSION }}; fi
+          # oneAPI runtime comes from apt; the pip runtime wheels need --no-deps or they would load a second, potentially mismatched copy
+          if [ "${{ steps.set-env.outputs.DPCFLAG }}" == "" ]; then pip install --no-deps dpctl==${{ env.DPCTL_VERSION }} dpnp==${{ env.DPNP_VERSION }}; fi
           pip list
       - name: Sklearnex testing
         run: |
@@ -182,11 +182,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - PYTHON_VERSION: "3.10"
+          - PYTHON_VERSION: "3.11"
             SKLEARN_VERSION: "1.6"
-          - PYTHON_VERSION: "3.13"
-            SKLEARN_VERSION: "1.8"
           - PYTHON_VERSION: "3.14"
+            SKLEARN_VERSION: "1.8"
+          - PYTHON_VERSION: "3.15"
             SKLEARN_VERSION: "1.9"
     name: WindowsNightly/venv Python${{ matrix.PYTHON_VERSION }}_Sklearn${{ matrix.SKLEARN_VERSION }}
     runs-on: windows-2025
@@ -196,7 +196,7 @@ jobs:
       - name: Checkout Scikit-learn-intelex
         uses: actions/checkout@v7
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.PYTHON_VERSION }}
       - name: Download oneDAL build artifact
@@ -253,7 +253,7 @@ jobs:
           python -m venv venv
           call .\venv\Scripts\activate.bat
           pip install --upgrade setuptools
-          pip install cpufeature pyyaml
+          pip install cpufeature
           pip install -r dependencies-dev
           for /f "delims=" %%c in ('python -m pip freeze ^| grep numpy') do echo NUMPY_BUILD=%%c>> %GITHUB_ENV%
       - name: System info 
@@ -321,14 +321,14 @@ jobs:
     if: github.repository == 'uxlfoundation/scikit-learn-intelex'
     needs: onedal_nightly
     name: LinuxNightly build Python${{ needs.onedal_nightly.outputs.uxl-python }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
 
     steps:
       - name: Checkout Scikit-learn-intelex
         uses: actions/checkout@v7
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ env.UXL_PYTHONVERSION }}
           cache: 'pip'
@@ -393,18 +393,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - OS: ubuntu-24.04
-            FRAMEWORKS: "pytorch,numpy"
+          - FRAMEWORKS: "pytorch,numpy"
             DEVICE: cpu
     needs: [onedal_nightly, build_uxl]
     name: LinuxNightly [${{ matrix.FRAMEWORKS }}]-${{ matrix.DEVICE }} test Python${{ needs.onedal_nightly.outputs.uxl-python }}_Sklearn${{ needs.onedal_nightly.outputs.uxl-sklearn }}
-    runs-on: ${{ matrix.OS }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
       - name: Checkout Scikit-learn-intelex
         uses: actions/checkout@v7
       - name: Install Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ env.UXL_PYTHONVERSION }}
           cache-dependency-path: |
@@ -441,10 +440,11 @@ jobs:
           echo "NUMPY_BUILD=${{ needs.build_uxl.outputs.numpy-version }}" >> "$GITHUB_ENV"
       - name: apt-get
         run: sudo apt-get update
-      - name: dpcpp installation
+      - name: oneAPI dependencies installation
         run: |
           # This CI system yields oneAPI dependencies from the oneDAL repository
           bash .ci/env/apt.sh dpcpp
+          bash .ci/env/apt.sh mkl
       - name: describe system
         run: |
           source /opt/intel/oneapi/setvars.sh
@@ -453,7 +453,6 @@ jobs:
         run: |
           bash .ci/scripts/setup_sklearn.sh ${{ env.UXL_SKLEARNVERSION }}
           pip install --upgrade -r requirements-test.txt
-          pip install pyyaml
           pip list
       - name: Download sklearnex wheel
         uses: actions/download-artifact@v8

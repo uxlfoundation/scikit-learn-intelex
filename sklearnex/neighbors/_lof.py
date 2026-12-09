@@ -19,6 +19,7 @@ from functools import wraps
 
 import numpy as np
 from sklearn.neighbors import LocalOutlierFactor as _sklearn_LocalOutlierFactor
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_is_fitted
 
@@ -29,7 +30,7 @@ from sklearnex._device_offload import dispatch, wrap_output_data
 from sklearnex.neighbors.common import KNeighborsDispatchingBase
 from sklearnex.neighbors.knn_unsupervised import NearestNeighbors
 
-from ..utils._array_api import enable_array_api, get_namespace
+from ..utils._array_api import enable_array_api
 
 
 @enable_array_api
@@ -43,6 +44,7 @@ class LocalOutlierFactor(KNeighborsDispatchingBase, _sklearn_LocalOutlierFactor)
     # structure and violate the sklearn inheritance path.
     _save_attributes = NearestNeighbors._save_attributes
     _onedal_knn_fit = NearestNeighbors._onedal_fit
+    _fit_onedal_estimator = NearestNeighbors._fit_onedal_estimator
     _onedal_kneighbors = NearestNeighbors._onedal_kneighbors
 
     def _local_reachability_density(self, distances_X, neighbors_indices):
@@ -117,6 +119,8 @@ class LocalOutlierFactor(KNeighborsDispatchingBase, _sklearn_LocalOutlierFactor)
 
     def fit(self, X, y=None):
         xp, is_array_api = get_namespace(X)
+        if "_onedal_estimator" in self.__dict__:
+            del self.__dict__["_onedal_estimator"]
         dispatch(
             self,
             "fit",
@@ -149,14 +153,10 @@ class LocalOutlierFactor(KNeighborsDispatchingBase, _sklearn_LocalOutlierFactor)
             is_inlier = xp.where(output, -ones, ones)
         else:
             xp, _ = get_namespace(self.negative_outlier_factor_)
-            sycl_queue = getattr(self.negative_outlier_factor_, "sycl_queue", None)
-            if sycl_queue is not None:
-                is_inlier = xp.ones(
-                    self.n_samples_fit_, dtype=xp.int64, sycl_queue=sycl_queue
-                )
-            else:
-                is_inlier = xp.ones(self.n_samples_fit_, dtype=xp.int64)
             mask = self.negative_outlier_factor_ < self.offset_
+            # ``ones_like`` inherits the queue/device of the fitted scores, which a
+            # bare ``ones`` drops for namespaces without a ``sycl_queue`` (e.g. torch).
+            is_inlier = xp.ones_like(mask, dtype=xp.int64)
             is_inlier = xp.where(mask, -is_inlier, is_inlier)
         return is_inlier
 

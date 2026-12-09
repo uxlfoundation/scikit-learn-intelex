@@ -15,6 +15,7 @@
 # ===============================================================================
 
 from sklearn.neighbors._unsupervised import NearestNeighbors as _sklearn_NearestNeighbors
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils.validation import _deprecate_positional_args, check_is_fitted
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
@@ -25,7 +26,7 @@ from onedal.neighbors import NearestNeighbors as onedal_NearestNeighbors
 from onedal.utils._array_api import _is_numpy_namespace
 
 from .._device_offload import dispatch, wrap_output_data
-from ..utils._array_api import enable_array_api, get_namespace
+from ..utils._array_api import enable_array_api
 from ..utils.validation import validate_data
 from .common import KNeighborsDispatchingBase
 
@@ -71,6 +72,9 @@ class NearestNeighbors(KNeighborsDispatchingBase, _sklearn_NearestNeighbors):
         else:
             xp, is_array_api = get_namespace(X)
             device = getattr(X, "device", None)
+
+        if "_onedal_estimator" in self.__dict__:
+            del self.__dict__["_onedal_estimator"]
 
         dispatch(
             self,
@@ -165,6 +169,11 @@ class NearestNeighbors(KNeighborsDispatchingBase, _sklearn_NearestNeighbors):
             accept_sparse="csr",
         )
 
+        self._fit_onedal_estimator(queue=queue)
+        self._save_attributes()
+
+    def _fit_onedal_estimator(self, queue=None):
+        X = self._fit_X
         onedal_params = {
             "n_neighbors": self.n_neighbors,
             "algorithm": self.algorithm,
@@ -179,8 +188,7 @@ class NearestNeighbors(KNeighborsDispatchingBase, _sklearn_NearestNeighbors):
         self._onedal_estimator.requires_y = get_requires_y_tag(self)
         self._onedal_estimator.effective_metric_ = self.effective_metric_
         self._onedal_estimator.effective_metric_params_ = self.effective_metric_params_
-        self._onedal_estimator.fit(X, y, queue=queue)
-        self._save_attributes()
+        self._onedal_estimator.fit(X, y=None, queue=queue)
 
     def _onedal_predict(self, X, queue=None):
         if X is not None:

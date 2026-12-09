@@ -19,8 +19,6 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 
-#include "onedal/version.hpp"
-
 #include "oneapi/dal/train.hpp"
 #include "oneapi/dal/infer.hpp"
 #include "oneapi/dal/compute.hpp"
@@ -35,8 +33,10 @@
     }                                                            \
     else
 
-#define ONEDAL_PARAM_DISPATCH_THROW_INVALID_VALUE(name) \
-    { throw std::runtime_error("Invalid value for parameter <" #name ">"); }
+#define ONEDAL_PARAM_DISPATCH_THROW_INVALID_VALUE(name)                      \
+    {                                                                        \
+        throw std::runtime_error("Invalid value for parameter <" #name ">"); \
+    }
 
 namespace oneapi::dal::python {
 
@@ -75,8 +75,6 @@ struct compute_ops {
     Ops ops;
 };
 
-#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20240000
-
 template <typename Policy, typename Input, typename Ops, typename Hyperparams>
 struct compute_ops_with_hyperparams {
     using Task = typename Input::task_t;
@@ -102,8 +100,6 @@ struct compute_ops_with_hyperparams {
     Hyperparams hyperparams;
 };
 
-#endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20240000
-
 template <typename Policy, typename Input, typename Ops>
 struct train_ops {
     using Task = typename Input::task_t;
@@ -123,8 +119,6 @@ struct train_ops {
     Input input;
     Ops ops;
 };
-
-#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20240000
 
 template <typename Policy, typename Input, typename Ops, typename Hyperparams>
 struct train_ops_with_hyperparams {
@@ -151,8 +145,6 @@ struct train_ops_with_hyperparams {
     Hyperparams hyperparams;
 };
 
-#endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20240000
-
 template <typename Policy, typename Input, typename Ops>
 struct infer_ops {
     using Task = typename Input::task_t;
@@ -172,8 +164,6 @@ struct infer_ops {
     Input input;
     Ops ops;
 };
-
-#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20240300
 
 template <typename Policy, typename Input, typename Ops, typename Hyperparams>
 struct infer_ops_with_hyperparams {
@@ -199,8 +189,6 @@ struct infer_ops_with_hyperparams {
     Ops ops;
     Hyperparams hyperparams;
 };
-
-#endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20240300
 
 template <typename Policy, typename Input, typename Ops>
 struct partial_compute_ops {

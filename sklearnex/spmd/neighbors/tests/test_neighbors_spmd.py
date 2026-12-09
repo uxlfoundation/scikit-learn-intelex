@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
+from daal4py.sklearn._utils import sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
     _convert_to_dataframe,
     get_dataframes_and_queues,
@@ -32,6 +33,9 @@ from sklearnex.tests.utils.spmd import (
     _spmd_assert_allclose,
 )
 
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import get_namespace_and_device, move_estimator_to
+
 
 @pytest.mark.skipif(
     not _mpi_libs_and_gpu_available,
@@ -39,7 +43,7 @@ from sklearnex.tests.utils.spmd import (
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.mpi
 def test_knncls_spmd_gold(dataframe, queue):
@@ -109,10 +113,9 @@ def test_knncls_spmd_gold(dataframe, queue):
 @pytest.mark.parametrize("weights", ["uniform", "distance"])
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("array_api_dispatch", [True, False])
 @pytest.mark.mpi
 def test_knncls_spmd_synthetic(
     n_samples,
@@ -122,7 +125,6 @@ def test_knncls_spmd_synthetic(
     dataframe,
     queue,
     dtype,
-    array_api_dispatch,
     metric="euclidean",
 ):
     n_features, n_classes = n_features_and_classes
@@ -150,7 +152,7 @@ def test_knncls_spmd_synthetic(
         n_neighbors=n_neighbors, weights=weights, metric=metric, algorithm="brute"
     )
     # Configure array_api_dispatch for spmd estimator
-    with config_context(array_api_dispatch=array_api_dispatch):
+    with config_context(array_api_dispatch=True):
         spmd_model.fit(local_dpt_X_train, local_dpt_y_train)
     batch_model = KNeighborsClassifier_Batch(
         n_neighbors=n_neighbors, weights=weights, metric=metric, algorithm="brute"
@@ -158,7 +160,7 @@ def test_knncls_spmd_synthetic(
     spmd_dists, spmd_indcs = spmd_model.kneighbors(local_dpt_X_test)
     batch_dists, batch_indcs = batch_model.kneighbors(X_test)
     # Configure array_api_dispatch for spmd estimator
-    with config_context(array_api_dispatch=array_api_dispatch):
+    with config_context(array_api_dispatch=True):
         spmd_result = spmd_model.predict(local_dpt_X_test)
     batch_result = batch_model.predict(X_test)
 
@@ -175,7 +177,7 @@ def test_knncls_spmd_synthetic(
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.mpi
 def test_knnreg_spmd_gold(dataframe, queue):
@@ -247,10 +249,9 @@ def test_knnreg_spmd_gold(dataframe, queue):
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("array_api_dispatch", [True, False])
 @pytest.mark.mpi
 def test_knnreg_spmd_synthetic(
     n_samples,
@@ -261,7 +262,6 @@ def test_knnreg_spmd_synthetic(
     dataframe,
     queue,
     dtype,
-    array_api_dispatch,
 ):
     # Import spmd and batch algo
     from sklearnex.neighbors import KNeighborsRegressor as KNeighborsRegressor_Batch
@@ -287,7 +287,7 @@ def test_knnreg_spmd_synthetic(
         n_neighbors=n_neighbors, weights=weights, metric=metric, algorithm="brute"
     )
     # Configure array_api_dispatch for spmd estimator
-    with config_context(array_api_dispatch=array_api_dispatch):
+    with config_context(array_api_dispatch=True):
         spmd_model.fit(local_dpt_X_train, local_dpt_y_train)
     batch_model = KNeighborsRegressor_Batch(
         n_neighbors=n_neighbors, weights=weights, metric=metric, algorithm="brute"
@@ -295,7 +295,7 @@ def test_knnreg_spmd_synthetic(
     spmd_dists, spmd_indcs = spmd_model.kneighbors(local_dpt_X_test)
     batch_dists, batch_indcs = batch_model.kneighbors(X_test)
     # Configure array_api_dispatch for spmd estimator
-    with config_context(array_api_dispatch=array_api_dispatch):
+    with config_context(array_api_dispatch=True):
         spmd_result = spmd_model.predict(local_dpt_X_test)
     batch_result = batch_model.predict(X_test)
 
@@ -312,7 +312,7 @@ def test_knnreg_spmd_synthetic(
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.mpi
 def test_knnsearch_spmd_gold(dataframe, queue):
@@ -349,17 +349,15 @@ def test_knnsearch_spmd_gold(dataframe, queue):
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("array_api_dispatch", [True, False])
 @pytest.mark.mpi
 def test_knnsearch_spmd_synthetic(
     dimensions,
     dataframe,
     queue,
     dtype,
-    array_api_dispatch,
 ):
     if dimensions["n"] > 10000 and dtype == np.float32:
         pytest.skip("Skipping large float32 test due to expected precision issues")
@@ -377,7 +375,7 @@ def test_knnsearch_spmd_synthetic(
 
     # Ensure search results of batch algo match spmd
     # Configure array_api_dispatch for spmd estimator
-    with config_context(array_api_dispatch=array_api_dispatch):
+    with config_context(array_api_dispatch=True):
         spmd_model = NearestNeighbors_SPMD(
             n_neighbors=dimensions["k"], algorithm="brute"
         ).fit(local_dpt_X_train)
@@ -398,7 +396,7 @@ def test_knnsearch_spmd_synthetic(
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.mpi
 def test_knn_spmd_empty_kneighbors(dataframe, queue):
@@ -435,3 +433,49 @@ def test_knn_spmd_empty_kneighbors(dataframe, queue):
 
         _spmd_assert_allclose(spmd_indcs, batch_indcs)
         _spmd_assert_allclose(spmd_dists, batch_dists)
+
+
+@pytest.mark.mpi
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
+@pytest.mark.skipif(
+    not sklearn_check_version("1.9"), reason="Requires newer scikit-learn version"
+)
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
+)
+@pytest.mark.parametrize(
+    "estimator",
+    [
+        "NearestNeighbors",
+        "KNeighborsClassifier",
+        "KNeighborsRegressor",
+    ],
+)
+def test_knn_spmd_not_movable(dataframe, queue, estimator):
+    from sklearnex.spmd import neighbors
+
+    estimator = getattr(neighbors, estimator)(n_neighbors=2, algorithm="brute")
+
+    rng = np.random.default_rng(seed=123)
+    X = rng.standard_normal(size=(20, 3))
+    y = rng.integers(2, size=X.shape[0])
+
+    local_X = _convert_to_dataframe(
+        _get_local_tensor(X), sycl_queue=queue, target_df=dataframe
+    )
+    local_y = _convert_to_dataframe(
+        _get_local_tensor(y), sycl_queue=queue, target_df=dataframe
+    )
+    estimator.fit(local_X, local_y)
+    xp, _, device = get_namespace_and_device(np.zeros(1))
+
+    with pytest.raises(ValueError, match="Cannot move SPMD estimators in the KNN family"):
+        move_estimator_to(estimator, xp=xp, device=device)
+
+    xp_gpu, _, device_gpu = get_namespace_and_device(local_X)
+    with pytest.raises(ValueError, match="Cannot move SPMD estimators in the KNN family"):
+        move_estimator_to(estimator, xp=xp_gpu, device=device_gpu)

@@ -66,7 +66,7 @@ jobs:
     displayName: 'apt-get'
   - script: |
       set -e
-      pip install daal-devel impi-devel
+      pip install dal-devel impi-devel
       pip install -r dependencies-dev
       pip install -r requirements-doc.txt
       pip list

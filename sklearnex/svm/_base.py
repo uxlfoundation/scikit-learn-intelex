@@ -27,12 +27,14 @@ from sklearn.metrics import accuracy_score, r2_score
 from sklearn.svm._base import BaseLibSVM as _sklearn_BaseLibSVM
 from sklearn.svm._base import BaseSVC as _sklearn_BaseSVC
 from sklearn.utils import indexable
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils._response import _get_response_values
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.multiclass import check_classification_targets
 from sklearn.utils.validation import check_is_fitted, column_or_1d
 
 from daal4py.sklearn._utils import sklearn_check_version
+from onedal.utils.validation import _num_samples
 
 if sklearn_check_version("1.9"):
     from sklearn.utils._sparse import _align_api_if_sparse
@@ -46,7 +48,6 @@ from .._config import config_context, get_config
 from .._device_offload import dispatch, wrap_output_data
 from .._utils import PatchingConditionsChain
 from ..base import oneDALEstimator
-from ..utils._array_api import get_namespace
 from ..utils.class_weight import _compute_class_weight
 from ..utils.validation import _check_sample_weight, validate_data
 
@@ -418,7 +419,7 @@ class BaseSVM(oneDALEstimator):
                             not self._is_multi_class_classifier()
                             and (
                                 not sp.issparse(self.support_vectors_)
-                                or (hasattr(X, "shape") and X.shape[0] > 1)
+                                or (_num_samples(X) > 1)
                             )
                         ),
                         "Single-row prediction from a scikit-learn model has"
@@ -822,11 +823,12 @@ class BaseSVC(BaseSVM):
         # This function is legacy from the original implementation and needs
         # to be refactored.
 
+        if xp is None:
+            xp, _ = get_namespace(decision_function)
+
         predictions = xp.asarray(decision_function < 0, dtype=decision_function.dtype)
         confidences = -decision_function
 
-        if xp is None:
-            xp, _ = get_namespace(decision_function)
         # use `zeros_like` to support correct device allocation while still
         # supporting numpy < 1.26
         votes = xp.full_like(decision_function[:, :n_classes], n_classes)

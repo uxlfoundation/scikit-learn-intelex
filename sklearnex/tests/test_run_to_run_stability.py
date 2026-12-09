@@ -32,8 +32,12 @@ from sklearn.datasets import (
 )
 
 import daal4py as d4p
-from daal4py.sklearn._utils import daal_check_version
-from onedal.tests.utils._dataframes_support import _as_numpy, get_dataframes_and_queues
+from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
+from onedal.tests.utils._dataframes_support import (
+    _as_numpy,
+    get_dataframes_and_queues,
+    skip_array_api_strict_readonly,
+)
 from sklearnex.basic_statistics import BasicStatistics
 from sklearnex.cluster import DBSCAN, KMeans
 from sklearnex.decomposition import PCA
@@ -134,14 +138,13 @@ if daal_check_version((2025, "P", 200)):  # Test for >= 2025.2.0
             BasicStatistics(result_options=["sum", "min"]),
         ]
     )
-if daal_check_version((2024, "P", 700)):  # Test for > 2024.7.0
-    _sparse_instances.extend(
-        [
-            KMeans(),
-            KMeans(init="random"),
-            KMeans(init="k-means++"),
-        ]
-    )
+_sparse_instances.extend(
+    [
+        KMeans(),
+        KMeans(init="random"),
+        KMeans(init="k-means++"),
+    ]
+)
 SPARSE_INSTANCES = sklearn_clone_dict({str(i): i for i in _sparse_instances})
 
 STABILITY_INSTANCES = sklearn_clone_dict(
@@ -178,10 +181,18 @@ def _skip_neighbors(estimator, method):
 def test_standard_estimator_stability(estimator, method, dataframe, queue):
     if estimator in ["LogisticRegression", "TSNE"]:
         pytest.skip(f"stability not guaranteed for {estimator}")
-    if estimator in ["KMeans", "PCA"] and "score" in method and queue == None:
-        pytest.skip(f"variation observed in {estimator}.score")
-    if estimator in ["IncrementalEmpiricalCovariance"] and method == "mahalanobis":
+    if (
+        estimator in ["EmpiricalCovariance", "IncrementalEmpiricalCovariance"]
+        and method == "mahalanobis"
+    ):
         pytest.skip("allowed fallback to sklearn occurs")
+    if (
+        (dataframe == "array_api")
+        and (estimator in ["IncrementalPCA", "PCA"])
+        and (method == "inverse_transform")
+        and not sklearn_check_version("1.8")
+    ):
+        pytest.skip("Array API support introduced in later sklearn versions.")
     if estimator == "DummyRegressor":
         pytest.skip("default parameters fall back to sklearn")
     if "LocalOutlierFactor" in estimator and method in [
@@ -201,14 +212,20 @@ def test_standard_estimator_stability(estimator, method, dataframe, queue):
     if method and not hasattr(est, method) and not check_is_dynamic_method(est, method):
         pytest.skip(f"sklearn available_if prevents testing {est}.{method}")
 
-    # TODO: remove this once scikit-learn implements array API support
-    # for LogisticRegressionCV
-    if (
-        estimator in ["LogisticRegressionCV", "LogisticRegressionCV()"]
-        and dataframe == "array_api"
-        and not get_tags(est).array_api_support
-    ):
-        pytest.skip("Array API inputs not supported in estimator")
+    # Estimators without array API support in either sklearn or oneDAL (e.g.
+    # ElasticNet, Lasso, LogisticRegressionCV) fall through to the daal4py/sklearn
+    # host path, which does not accept array_api_strict inputs under forced dispatch.
+    tags = get_tags(est)
+    array_api_check = getattr(tags, "array_api_support", False) or getattr(
+        tags, "onedal_array_api", False
+    )
+    if dataframe == "array_api" and not array_api_check:
+        pytest.skip("Array API inputs not supported in either sklearn or sklearnex")
+
+    # PCA rebuilds its model from fitted arrays through the oneDAL round-trip,
+    # which fails on read-only array_api_strict arrays under numpy < 2.2.5.
+    if "PCA" in estimator:
+        skip_array_api_strict_readonly(dataframe)
 
     params = est.get_params().copy()
     if "random_state" in params:
@@ -225,8 +242,6 @@ def test_standard_estimator_stability(estimator, method, dataframe, queue):
 def test_special_estimator_stability(estimator, method, dataframe, queue):
     if queue is None and estimator in ["LogisticRegression(solver='newton-cg')"]:
         pytest.skip(f"stability not guaranteed for {estimator}")
-    if "KMeans" in estimator and method == "score" and queue == None:
-        pytest.skip(f"variation observed in KMeans.score")
     if estimator == "BasicStatistics()" and queue == None:
         pytest.skip(f"BasicStatistics not deterministic")
     if "NearestNeighbors" in estimator and "radius" in method:
@@ -266,14 +281,6 @@ def test_special_estimator_stability(estimator, method, dataframe, queue):
 @pytest.mark.parametrize("dataframe, queue", get_dataframes_and_queues("numpy,array_api"))
 @pytest.mark.parametrize("estimator, method", gen_models_info(SPARSE_INSTANCES))
 def test_sparse_estimator_stability(estimator, method, dataframe, queue):
-    if "KMeans" in estimator and method in "score" and queue == None:
-        pytest.skip(f"variation observed in KMeans.{method}")
-    if (
-        not daal_check_version((2025, "P", 0))
-        and "KMeans()" in estimator
-        and queue == None
-    ):
-        pytest.skip(f"variation observed in KMeans.{method} in 2024.7 oneDAL")
     if "NearestNeighbors" in estimator and "radius" in method:
         pytest.skip(f"RadiusNeighbors estimator not implemented in sklearnex")
     _skip_neighbors(estimator, method)
@@ -297,8 +304,6 @@ def test_sparse_estimator_stability(estimator, method, dataframe, queue):
 @pytest.mark.parametrize("dataframe, queue", get_dataframes_and_queues("numpy,array_api"))
 @pytest.mark.parametrize("estimator, method", gen_models_info(STABILITY_INSTANCES))
 def test_other_estimator_stability(estimator, method, dataframe, queue):
-    if "KMeans" in estimator and method == "score" and queue == None:
-        pytest.skip(f"variation observed in KMeans.score")
     if "NearestNeighbors" in estimator and "radius" in method:
         pytest.skip(f"RadiusNeighbors estimator not implemented in sklearnex")
     _skip_neighbors(estimator, method)
@@ -307,6 +312,11 @@ def test_other_estimator_stability(estimator, method, dataframe, queue):
 
     if method and not hasattr(est, method):
         pytest.skip(f"sklearn available_if prevents testing {estimator}.{method}")
+
+    # PCA rebuilds its model from fitted arrays through the oneDAL round-trip,
+    # which fails on read-only array_api_strict arrays under numpy < 2.2.5.
+    if "PCA" in estimator:
+        skip_array_api_strict_readonly(dataframe)
 
     params = est.get_params().copy()
     if "random_state" in params:

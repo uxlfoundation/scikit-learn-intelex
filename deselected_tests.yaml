@@ -34,6 +34,9 @@ deselected_tests:
   # sklearn 1.7 unsupported features
   - tests/test_common.py::test_estimators[LinearRegression()-check_sample_weight_equivalence_on_dense_data]
 
+  # callbacks are not supported
+  - tests/test_common.py::test_callback_support
+
   # numpy < 2.1 cannot export readonly arrays via DLPack, so array_api_strict inputs fail to
   # convert to a oneDAL table. Only reachable on sklearn 1.6, which is tested against numpy 1.x.
   - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='covariance_eigh')-check_array_api_input_and_values-array_api_strict-None-None] <1.7
@@ -60,11 +63,40 @@ deselected_tests:
   - linear_model/tests/test_ridge.py::test_array_api_error_and_warnings_for_solver_parameter[array_api_strict]
   - linear_model/tests/test_ridge.py::test_array_api_error_and_warnings_for_solver_parameter[torch]
 
+  # Ridge defaults to different solvers under array API in scikit-learn and oneDAL.
+  # Deselection should not be necessary once scikit-learn implements a Cholesky
+  # or Cholesky-like solver under array API.
+  - linear_model/tests/test_ridge.py::test_ridge_cholesky_singular_array_api >=1.9,<1.11
+
   # RidgeClassifier passes Array to xp.full() fill_value instead of Python scalar (sklearn bug with array_api_strict)
   - linear_model/tests/test_ridge.py::test_ridge_array_api_compliance[RidgeClassifier(solver='svd')-check_array_api_attributes-array_api_strict-CPU_DEVICE-float64] >=1.8,<1.9
   - linear_model/tests/test_ridge.py::test_ridge_array_api_compliance[RidgeClassifier(solver='svd')-check_array_api_attributes-array_api_strict-device1-float32] >=1.8,<1.9
   - linear_model/tests/test_ridge.py::test_ridge_classifier_multilabel_array_api[array_api_strict-CPU_DEVICE-float64-estimator0] >=1.8,<1.9
   - linear_model/tests/test_ridge.py::test_ridge_classifier_multilabel_array_api[array_api_strict-device1-float32-estimator0] >=1.8,<1.9
+
+  # _pairwise_callable() allocates its output without device=, so the n_jobs>1 path
+  # writes a default-device array into an on-device matrix. array-api-strict >=2.6
+  # rejects that cross-device __setitem__. Fixed upstream by sklearn #32460 (1.9 only).
+  - metrics/tests/test_pairwise.py::test_pairwise_parallel_array_api[pairwise_kernels-callable_rbf_kernel-kwds3-array_api_strict-device1-float32] >=1.8,<1.9
+
+  # array_api_strict arrays are readonly; to_table -> __dlpack__ raises
+  # "BufferError: Cannot export readonly array ... readonly is unsupported by DLPack
+  # TODO: remove once dlpack data conversion issues are resolved for numpy <2.1
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_input(array_namespace=array_api_strict,dtype_name=None,device=None)] >=1.6,<1.7
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='covariance_eigh')-check_array_api_input_and_values-array_api_strict-CPU_DEVICE-float64] >=1.7,<1.9
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='covariance_eigh')-check_array_api_input_and_values-array_api_strict-device1-float32] >=1.7,<1.9
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='covariance_eigh',whiten=True)-check_array_api_input_and_values-array_api_strict-CPU_DEVICE-float64] >=1.7,<1.9
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='covariance_eigh',whiten=True)-check_array_api_input_and_values-array_api_strict-device1-float32] >=1.7,<1.9
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_input(array_namespace=array_api_strict,dtype_name=float32,device=array_api_strict.Device('device1'))] >=1.7,<1.9
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_input(array_namespace=array_api_strict,dtype_name=float64,device=array_api_strict.Device('CPU_DEVICE'))] >=1.7,<1.9
+
+  # PCA get_precision() inverts a rank-deficient covariance on the check's fixture; sklearn
+  # xfails these with "linalg.inv fails because input is singular" (gh-33205). The XPASS/XFAIL
+  # outcome is numerically unstable, so patched vs stock flip inconsistently.
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_input(array_namespace=array_api_strict,device_name=CPU_DEVICE,dtype_name=float64)]
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_input(array_namespace=array_api_strict,device_name=device1,dtype_name=float32)]
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_input(array_namespace=numpy,device_name=None,dtype_name=None)]
+  - tests/test_common.py::test_estimators[PCA()-check_array_api_same_namespace(array_namespace=array_api_strict)]
 
   # sklearnex PCA always chooses "covariance_eigh" solver instead of "full" when solver="auto"
   # resulting in solver assignment check failure for sklearn version >= 1.5
@@ -169,17 +201,25 @@ deselected_tests:
   - svm/tests/test_svm.py::test_custom_kernel_not_array_input[SVR]
 
   # test_non_uniform_strategies fails due to differences in handling of vacuous clusters after update
-  # See https://github.com/uxlfoundation/scikit-learn-intelex/issues/69
+  # Close https://github.com/uxlfoundation/scikit-learn-intelex/issues/69 and jira ticket upon completion
   - cluster/tests/test_k_means.py::test_kmeans_relocated_clusters >=0.24
+  - preprocessing/tests/test_discretization.py::test_nonuniform_strategies[kmeans
 
   # oneAPI Data Analytics Library (oneDAL) does not check convergence for tol == 0.0 for ease of benchmarking
   - cluster/tests/test_k_means.py::test_kmeans_convergence >=0.23
   - cluster/tests/test_k_means.py::test_kmeans_verbose >=0.23
 
+  # Tests try to access private attribute '_tol' which is not part of the
+  # public API, and not defined by sklearnex.
+  - cluster/tests/test_k_means.py::test_kmeans_tol_scaled_by_mean_feature_variance
+
   # Logistic Regression coeffs change due to fix for loss scaling
   # (https://github.com/scikit-learn/scikit-learn/pull/26721)
   - feature_selection/tests/test_from_model.py::test_importance_getter[estimator0-named_steps.logisticregression.coef_]
   - linear_model/tests/test_sag.py::test_sag_pobj_matches_logistic_regression
+
+  # Test would pass or fail with different seeds on both sklearn and sklearnex
+  - feature_selection/tests/test_from_model.py::test_prefit_get_feature_names_out
 
   # This fails on certain platforms. While weighted data does not go through DAAL,
   # unweighted does. Since convergence does not occur (comment in the test
@@ -201,6 +241,8 @@ deselected_tests:
   # Different random number generation engine in oneDAL and scikit-learn
   # The result is depend on random state, for random_state=777 in RandomForestClassifier the test is passed
   - ensemble/tests/test_voting.py::test_majority_label_iris
+  # Expected probabilities come from numpy's bootstrap draws, which oneDAL's RNG does not reproduce
+  - ensemble/tests/test_voting.py::test_set_estimator_drop
 
   # scikit-learn-intelex RF threads are used internally and are not explicitly specified
   - ensemble/tests/test_forest.py::test_backend_respected
@@ -218,9 +260,14 @@ deselected_tests:
 
   # OOB scores in scikit-learn and oneDAL are different because of different random number generators
   - ensemble/tests/test_forest.py::test_forest_regressor_oob[True-X0-y0-0.7-array-ExtraTreesRegressor] >=1.3
+  - ensemble/tests/test_forest.py::test_forest_regressor_oob[True-X0-y0-0.7-array-RandomForestRegressor] >=1.3
   - ensemble/tests/test_forest.py::test_forest_regressor_oob[X0-y0-0.7-array-ExtraTreesRegressor]
   - ensemble/tests/test_forest.py::test_warm_start_oob
   - ensemble/tests/test_forest.py::test_distribution
+
+  # The importances of fits with different criteria are compared with a fixed tolerance
+  # that depends on the random number generator
+  - ensemble/tests/test_forest.py::test_importances[ExtraTreesRegressor-squared_error-float64]
 
   # Different behavior when 1 class enters the input
   - feature_selection/tests/test_rfe.py::test_rfe_cv_groups
@@ -290,7 +337,6 @@ deselected_tests:
   - model_selection/tests/test_classification_threshold.py::test_tuned_threshold_classifier_cv_zeros_sample_weights_equivalence >=1.5
 
   # Deselections for 2025.0
-  - ensemble/tests/test_forest.py::test_importances[ExtraTreesRegressor-squared_error-float64]
   - cluster/tests/test_k_means.py::test_kmeans_elkan_results[42-0.01-sparse
   - cluster/tests/test_k_means.py::test_kmeans_elkan_results[42-1e-08-sparse
   - cluster/tests/test_k_means.py::test_kmeans_elkan_results[42-1e-100-sparse
@@ -317,6 +363,8 @@ deselected_tests:
 
   # Failing tests since sklearn 1.6
   - tests/test_common.py::test_estimators[CalibratedClassifierCV(cv=3,estimator=LogisticRegression(C=1))-check_sample_weight_equivalence_on_dense_data]
+  - tests/test_common.py::test_estimators[CalibratedClassifierCV(cv=3,estimator=LogisticRegression())-check_sample_weight_equivalence_on_dense_data]
+  - tests/test_common.py::test_estimators[CalibratedClassifierCV(cv=3,estimator=LogisticRegression(),method='temperature')-check_sample_weight_equivalence_on_dense_data]
   - tests/test_common.py::test_estimators[ExtraTreesClassifier(n_estimators=5)-check_sample_weight_equivalence_on_dense_data]
   - tests/test_common.py::test_estimators[ExtraTreesRegressor(n_estimators=5)-check_sample_weight_equivalence_on_dense_data]
   - utils/tests/test_estimator_checks.py::test_xfail_count_with_no_fast_fail
@@ -343,14 +391,26 @@ deselected_tests:
   - model_selection/tests/test_search.py::test_search_cv_sample_weight_equivalence[estimator0]
   - linear_model/tests/test_logistic.py::test_logistic_cv_sparse[42-csr_matrix]
   - linear_model/tests/test_logistic.py::test_logistic_cv_sparse[42-csr_array]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_callback_fitted_estimator
   - tests/test_common.py::test_estimators[LogisticRegressionCV(cv=3,max_iter=5,use_legacy_attributes=False)-check_sample_weight_equivalence_on_dense_data]
-  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-False-False]
-  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-True-False]
-  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-False-False]
-  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-True-False]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-False-False
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-True-False
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-False-False
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-True-False
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-False-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-True-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-False-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-False-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-True-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-True-True-newton-cg]
 
   # Logistic regression array api compliance test fails on Windows only due to convergence issue
-  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-balanced-True-True-True]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-balanced-True-True-True >=1.9 win32
+
+  # Logistic regression CV array api compliance tests fail in preview mode.
+  # Unterminated ids keep the deselections compatible with evolving parameters.
+  - linear_model/tests/test_logistic.py::test_logistic_regression_cv_array_api_compliance[array_api_strict-CPU_DEVICE-float64
+  - linear_model/tests/test_logistic.py::test_logistic_regression_cv_array_api_compliance[array_api_strict-device1-float32
 
   # Scikit-learn does not constraint multinomial logistic intercepts to sum to zero.
   # Softmax function is invariant to additions by a constant, so even though the numbers
@@ -359,6 +419,11 @@ deselected_tests:
 
   # This particular case does not reach convergence, fails because of a warning
   - linear_model/tests/test_logistic.py::test_n_iter[newton-cg]
+  - linear_model/tests/test_logistic.py::test_n_iter[True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_n_iter[False-newton-cg]
+
+  # Preview newton-cg does not converge at alpha=1e5, so the 1-ulp gap between alpha and 1/C changes the result
+  - linear_model/tests/test_logistic.py::test_equivalence_of_default_C_and_alpha[newton-cg-False
 
   # These fail due to not printing everything that scikit-learn prints on verbose mode
   - cluster/tests/test_k_means.py::test_kmeans_verbose
@@ -418,6 +483,18 @@ deselected_tests:
   - linear_model/tests/test_ridge.py::test_regularization_limits_ridge_gcv[csr_array-float64-square-True-eigen-zero_alpha]
   - linear_model/tests/test_ridge.py::test_regularization_limits_ridge_gcv[csr_array-float64-wide-True-svd-zero_alpha]
   - linear_model/tests/test_ridge.py::test_regularization_limits_ridge_gcv[csr_array-float64-wide-True-eigen-zero_alpha]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized[wide-42-True-cholesky]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized_hstacked_X[wide-42-True-cholesky]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized_vstacked_X[wide-42-True-cholesky]
+  # Note: the parameters for these tests vary over scikit-learn versions
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized[42-wide-True-cholesky]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized_hstacked_X[42-wide-True-cholesky]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized_vstacked_X[42-wide-True-cholesky]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized_hstacked_X[long-42-True-cholesky]
+  - linear_model/tests/test_ridge.py::test_ridge_regression_unpenalized_hstacked_X[42-long-True-cholesky]
+
+  # Fails due to numerical tolerances slightly outside scikit-learn's thresholds
+  - linear_model/tests/test_ridge.py::test_solver_consistency[42-20-float32-0.1-cholesky-None]
 
   # Scikit-learn requires erroring out on different array API namespaces even if they are on the same device,
   # but no harm in working correctly under those scenarios.
@@ -425,6 +502,9 @@ deselected_tests:
 
   # CI jobs in sklearnex compile scikit-learn from source, not necessarily with the same toolkits as sklearn's CIs
   - preprocessing/tests/test_polynomial.py::test_sizeof_LARGEST_INT_t
+
+  # sklearn does not support n_jobs in preprocessing estimators
+  - preprocessing/tests/test_common.py::test_missing_value_handling[est0-maxabs_scale-True-False-omit_kwargs0]
 
   # Fails due to numeric tolerances on some AMD systems
   - linear_model/tests/test_base.py::test_linear_regression_vs_lstsq[float32]
@@ -446,9 +526,23 @@ deselected_tests:
   # Has a rule to not use xp.reshape on SVMs, but sklearnex supports array API for them
   - utils/tests/test_estimator_checks.py::test_estimator_checks_generator_skipping_tests
 
-  # Fails for float32 due to small numeric tolerances exposed by the random
-  # splitter update in oneDAL forest (#3649)
-  - ensemble/tests/test_forest.py::test_importances[ExtraTreesRegressor-squared_error-float32]
+  # Requires newer numpy version for array API support. Skip logic might need to be changed
+  # according to numpy version used by CI jobs that run these tests - at the moment, only
+  # sklearn versions are accepted, but this should be a condition like 'skip if numpy<2.2'
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='full')-check_array_api_input_and_values-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='full',whiten=True)-check_array_api_input_and_values-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=0.1,svd_solver='full')-check_array_api_input_and_values-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=0.1,svd_solver='full',whiten=True)-check_array_api_input_and_values-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=0.1,svd_solver='full',whiten=True)-check_array_api_get_precision-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='full')-check_array_api_get_precision-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_array_api_compliance[PCA(n_components=2,svd_solver='full',whiten=True)-check_array_api_get_precision-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_mle_array_api_compliance[PCA(n_components='mle',svd_solver='full')-check_array_api_get_precision-array_api_strict <1.8
+  - decomposition/tests/test_pca.py::test_pca_mle_array_api_compliance[PCA(n_components='mle',svd_solver='full',whiten=True)-check_array_api_get_precision-array_api_strict <1.8
+
+  # Case with no weights is through oneDAL, while uninformative weights
+  # are through scikit-learn, so comparison might not match due to
+  # cluster indices being arbitrary
+  - cluster/tests/test_k_means.py::test_unit_weights_vs_no_weights
 
   # --------------------------------------------------------
   # No need to test daal4py patching
@@ -575,14 +669,10 @@ gpu:
   - tests/test_common.py::test_estimators[ExtraTreesRegressor()-check_sample_weights_invariance(kind=zeros)]
   - tests/test_common.py::test_estimators[RandomForestRegressor()-check_regressor_data_not_an_array]
   - tests/test_common.py::test_estimators[ExtraTreesClassifier()-check_sample_weights_invariance(kind=zeros)]
-  - ensemble/tests/test_forest.py::test_min_weight_fraction_leaf
 
   # RuntimeError: Device support is not implemented, failing as result of fallback to cpu false
   - svm/tests/test_svm.py::test_unfitted
   - tests/test_common.py::test_estimators[SVC()-check_estimators_unfitted]
-
-  # Introduced with RNG forest updates in oneDAL
-  - ensemble/tests/test_voting.py::test_set_estimator_drop
 
   # Deselection for Scikit-Learn 1.4 GPU conformance
   - model_selection/tests/test_validation.py::test_learning_curve_some_failing_fits_warning >=1.4

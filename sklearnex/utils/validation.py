@@ -19,18 +19,15 @@ import numbers
 from collections.abc import Sequence
 
 import scipy.sparse as sp
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils.validation import _assert_all_finite as _sklearn_assert_all_finite
-from sklearn.utils.validation import (
-    _num_samples,
-    check_array,
-    check_non_negative,
-)
+from sklearn.utils.validation import _num_samples, check_array, check_non_negative
 
-from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
+from daal4py.sklearn._utils import sklearn_check_version
 
 # Note: 'check_feature_names' is reimported from this file elsewhere
 from daal4py.sklearn.utils.validation import add_dispatcher_docstring, check_feature_names
-from onedal.utils.validation import is_contiguous
+from onedal.utils.validation import check_all_finite, is_contiguous
 
 if sklearn_check_version("1.9"):
     from sklearn.utils.validation import _check_estimator_name
@@ -39,33 +36,14 @@ if sklearn_check_version("1.9"):
 from sklearn.utils.validation import validate_data as _sklearn_validate_data
 
 from .._config import get_config as _get_config
-from ._array_api import get_namespace
 
-if daal_check_version((2024, "P", 700)):
-    from onedal.utils.validation import check_all_finite
 
-    def _onedal_supported_format(X, xp):
-        # data should be checked if contiguous, as oneDAL will only use contiguous
-        # data from sklearnex. Unlike other oneDAL offloading, copying the data is
-        # specifically avoided as it has a non-negligible impact on speed. In that
-        # case use native sklearn ``_assert_all_finite``
-        return X.dtype in [xp.float32, xp.float64] and is_contiguous(X)
-
-else:
-    from daal4py.utils.validation import _assert_all_finite as _d4p_assert_all_finite
-    from onedal.utils._array_api import _is_numpy_namespace
-
-    def _onedal_supported_format(X, xp):
-        # daal4py _assert_all_finite only supports numpy namespaces, use internally-
-        # defined check to validate inputs, otherwise offload to sklearn
-        return X.dtype in [xp.float32, xp.float64] and _is_numpy_namespace(xp)
-
-    def check_all_finite(X, allow_nan: bool = False) -> bool:
-        try:
-            _d4p_assert_all_finite(X, allow_nan=allow_nan)
-            return True
-        except ValueError:
-            return False
+def _onedal_supported_format(X, xp):
+    # data should be checked if contiguous, as oneDAL will only use contiguous
+    # data from sklearnex. Unlike other oneDAL offloading, copying the data is
+    # specifically avoided as it has a non-negligible impact on speed. In that
+    # case use native sklearn ``_assert_all_finite``
+    return X.dtype in [xp.float32, xp.float64] and is_contiguous(X)
 
 
 def _sklearnex_assert_all_finite(
@@ -181,6 +159,15 @@ def validate_data(
     check_x = not isinstance(X, str) or X != "no_validation"
     check_y = not (y is None or isinstance(y, str) and y == "no_validation")
 
+    if (
+        check_x
+        and check_y
+        and kwargs.get("y_numeric", False)
+        and sklearn_check_version("1.9")
+    ):
+        xp, _, device = get_namespace_and_device(out[0])
+        out = out[0], move_to(out[1], xp=xp, device=device)
+
     if ensure_all_finite:
         # run local finite check
         allow_nan = ensure_all_finite == "allow-nan"
@@ -211,12 +198,7 @@ def validate_data(
         # a dtype check and conversion. This will query the array_namespace and
         # convert y as necessary. This is important especially for regressors.
         outx, outy = out if check_x else (None, out)
-        if outx is not None and sklearn_check_version("1.9"):
-            yp, _, device = get_namespace_and_device(outx)
-            outy = move_to(outy, xp=yp, device=device)
-            out = outx, outy
-        else:
-            yp, _ = get_namespace(outy)
+        yp, _ = get_namespace(outy)
 
         # avoid using ``kwargs.get("dtype")`` as it will always set up the default
         dtype = kwargs.get("dtype", (yp.float64, yp.float32, yp.int32))
