@@ -488,7 +488,6 @@ reduced_tests:
 
   - tests/test_kernel_approximation.py
   - tests/test_docstring_parameters.py
-  - tests/test_dummy.py
   - tests/test_random_projection.py
   - tests/test_naive_bayes.py
 
