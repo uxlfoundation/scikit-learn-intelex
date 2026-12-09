@@ -36,8 +36,8 @@ def pytest_configure(config):
 def allow_sklearn_fallback(request):
     with config_context(
         allow_sklearn_fallback=bool(
-             request.node.get_closest_marker("allow_sklearn_fallback")
-         )
+            request.node.get_closest_marker("allow_sklearn_fallback")
+        )
     ):
         yield
 
