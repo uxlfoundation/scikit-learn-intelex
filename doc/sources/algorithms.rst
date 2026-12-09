@@ -371,9 +371,12 @@ Other Tasks
    * - :obj:`sklearn.preprocessing.StandardScaler`
      - All parameters are supported
      - Only dense data is supported. Missing values and infinite values are not supported.
-       Single-row and non-numeric inputs are not supported.
+       Non-numeric inputs, and single-row inputs to ``fit`` or a first ``partial_fit``
+       call, are not supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
-       and ``partial_fit`` calls after the first one fall back to |sklearn|.
+       fall back to |sklearn|. With |onedal| older than 2026.4, ``partial_fit`` calls
+       after the first one also fall back. Once a ``partial_fit`` call falls back, later
+       ones do too until the next ``fit``.
        With float32 input, the ``mean_``, ``var_`` and ``scale_`` attributes will be
        float32 rather than float64.
 
@@ -656,9 +659,12 @@ Other Tasks
    * - :obj:`sklearn.preprocessing.StandardScaler`
      - All parameters are supported
      - Only dense data is supported. Missing values and infinite values are not supported.
-       Single-row and non-numeric inputs are not supported.
+       Non-numeric inputs, and single-row inputs to ``fit`` or a first ``partial_fit``
+       call, are not supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Sample weights
-       and ``partial_fit`` calls after the first one fall back to |sklearn|.
+       fall back to |sklearn|. With |onedal| older than 2026.4, ``partial_fit`` calls
+       after the first one also fall back. Once a ``partial_fit`` call falls back, later
+       ones do too until the next ``fit``.
        With float32 input, the ``mean_``, ``var_`` and ``scale_`` attributes will be
        float32 rather than float64.
 

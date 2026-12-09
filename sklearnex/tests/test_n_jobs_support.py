@@ -22,6 +22,7 @@ import pytest
 from sklearn.datasets import make_classification
 from sklearn.exceptions import NotFittedError
 
+from daal4py.sklearn._utils import daal_check_version
 from sklearnex.tests.utils import (
     PATCHED_MODELS,
     PREVIEW_ENABLED,
@@ -85,7 +86,7 @@ def test_n_jobs_support(estimator, n_jobs, caplog):
         pytest.skip("Functionality in preview mode")
     if estimator == "EmpiricalCovariance":
         pytest.skip("Involves fallback to scikit-learn")
-    if estimator == "StandardScaler":
+    if estimator == "StandardScaler" and not daal_check_version((2026, "P", 400)):
         pytest.skip("partial_fit after fit falls back to scikit-learn")
 
     est = _get_estimator_instance(estimator)
