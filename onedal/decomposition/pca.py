@@ -57,20 +57,20 @@ class PCA(metaclass=ABCMeta):
             "whiten": self.whiten,
         }
 
-    def _create_model(self, queue=None):
+    def _create_model(self, queue=None) -> None:
         m = self.model()
         m.eigenvectors = to_table(self.components_, queue=queue)
         m.means = to_table(self.mean_, queue=queue)
         if self.whiten:
             m.eigenvalues = to_table(self.explained_variance_, queue=queue)
-        return m
+        self._onedal_model = m
 
     @supports_queue
     def predict(self, X, queue=None):
         X_table = to_table(X, queue=queue)
         params = self._get_onedal_params(X_table)
         if self._onedal_model is None:
-            self._onedal_model = self._create_model(queue)
+            self._create_model(queue)
         result = self.infer(params, self._onedal_model, X_table)
         return from_table(result.transformed_data, like=X)
 
@@ -113,5 +113,5 @@ class PCA(metaclass=ABCMeta):
         self.explained_variance_ = eigenvalues_[0, ...]
         self.explained_variance_ratio_ = var_ratio[0, ...]
 
-        self._onedal_model = self._create_model(queue)
+        self._create_model(queue)
         return self
