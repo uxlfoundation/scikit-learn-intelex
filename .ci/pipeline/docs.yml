@@ -82,6 +82,11 @@ jobs:
       ./build-doc.sh
     displayName: 'Build scikit-learn-intelex documentation'
   - script: |
+      set -e
+      python -m unittest discover -s doc -p test_export_markdown.py
+      python doc/export_markdown.py doc/_build/html
+    displayName: 'Export Markdown'
+  - script: |
       mkdir $(Build.ArtifactStagingDirectory)/html/sklearnex
       cp -R doc/_build $(Build.ArtifactStagingDirectory)/html_sklearnex
     displayName: 'Copy build'

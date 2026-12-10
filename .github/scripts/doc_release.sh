@@ -55,7 +55,7 @@ sync_from_branch "gh-pages"
 ##### Prepare new doc #####
 # Copy the new built version to $TEMP_DOC_FOLDER
 mkdir -p $TEMP_DOC_FOLDER/$SHORT_DOC_VERSION
-cp -R doc/_build/scikit-learn-intelex/$SHORT_DOC_VERSION/* $TEMP_DOC_FOLDER/$SHORT_DOC_VERSION/
+rsync -a --delete --exclude='.*' "$BUILD_DIR/$SHORT_DOC_VERSION/" "$TEMP_DOC_FOLDER/$SHORT_DOC_VERSION/" || exit 1
 
 # Update latest
 rm -rf $TEMP_DOC_FOLDER/latest
@@ -98,7 +98,7 @@ if git ls-remote --heads origin "$STORAGE_BRANCH" | grep -q "$STORAGE_BRANCH"; t
     
     # Add only the new version directory
     mkdir -p $SHORT_DOC_VERSION
-    rsync -av $TEMP_DOC_FOLDER/$SHORT_DOC_VERSION/ $SHORT_DOC_VERSION/    
+    rsync -av --delete "$TEMP_DOC_FOLDER/$SHORT_DOC_VERSION/" "$SHORT_DOC_VERSION/" || exit 1
     git add $SHORT_DOC_VERSION
     git commit -m "Add documentation for version $SHORT_DOC_VERSION"
 else

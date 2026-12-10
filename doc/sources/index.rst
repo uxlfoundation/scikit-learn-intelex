@@ -108,6 +108,76 @@ Features:
 
 .. image:: _static/scikit-learn-acceleration.PNG
   :width: 800
+  :alt: Training and inference speedups over scikit-learn for FP32 and FP64 workloads. LinearRegression training reaches 48.5x and NuSVR prediction reaches 395.8x. All values and test settings follow.
+
+.. dropdown:: Benchmark values and test configuration
+
+    The speedups are relative to original scikit-learn and average FP32 and FP64 workloads.
+    Both charts use a logarithmic scale. Higher values indicate larger speedups.
+
+    .. csv-table:: Training speedup
+       :header: "Estimator or operation", "Speedup"
+
+       "DBSCAN.fit", 3.0x
+       "ElasticNet.fit", 1.2x
+       "ExtraTreesClassifier.fit", 7.7x
+       "ExtraTreesRegressor.fit", 2.7x
+       "KMeans.fit", 7.7x
+       "KNeighborsClassifier.fit (brute)", 2.2x
+       "KNeighborsClassifier.fit (kd_tree)", 4.0x
+       "KNeighborsRegressor.fit (brute)", 1.0x
+       "KNeighborsRegressor.fit (kd_tree)", 6.2x
+       "Lasso.fit", 1.1x
+       "LinearRegression.fit", 48.5x
+       "LogisticRegression.fit", 6.3x
+       "NuSVC.fit", 14.6x
+       "NuSVR.fit", 11.7x
+       "PCA.fit", 1.7x
+       "RandomForestClassifier.fit", 10.1x
+       "RandomForestRegressor.fit", 9.0x
+       "Ridge.fit", 15.2x
+       "SVC.fit", 14.6x
+       "SVR.fit", 28.8x
+       "TSNE.fit", 5.8x
+       "train_test_split", 1.8x
+
+    .. csv-table:: Inference speedup
+       :header: "Estimator or operation", "Speedup"
+
+       "ElasticNet.predict", 1.1x
+       "ExtraTreesClassifier.predict", 6.9x
+       "ExtraTreesClassifier.predict_proba", 6.8x
+       "ExtraTreesRegressor.predict", 3.4x
+       "KMeans.predict", 24.6x
+       "KNeighborsClassifier.predict (brute)", 3.6x
+       "KNeighborsClassifier.predict (kd_tree)", 137.8x
+       "KNeighborsClassifier.predict_proba (brute)", 3.4x
+       "KNeighborsClassifier.predict_proba (kd_tree)", 29.7x
+       "KNeighborsRegressor.predict (brute)", 1.9x
+       "KNeighborsRegressor.predict (kd_tree)", 153.3x
+       "Lasso.predict", 1.1x
+       "LinearRegression.predict", 5.5x
+       "LogisticRegression.predict", 3.1x
+       "NuSVC.predict", 377.7x
+       "NuSVR.predict", 395.8x
+       "PCA.transform", 3.3x
+       "RandomForestClassifier.predict", 6.9x
+       "RandomForestClassifier.predict_proba", 6.7x
+       "RandomForestRegressor.predict", 4.1x
+       "Ridge.predict", 4.9x
+       "SVC.predict", 236.3x
+       "SVR.predict", 330.5x
+
+    Intel tested on June 1, 2026, using a single node with two 6th Gen Intel Xeon 6767P CPU
+    sockets (one used), 64 cores per socket, microcode 0x10003a2, Hyper-Threading enabled
+    (physical cores only), Turbo enabled, and sub-NUMA clustering enabled (four NUMA nodes).
+    Memory was 1024 GB (16 × 64 GB DDR5 at 8800 MT/s). The system ran Ubuntu 24.04.3 LTS
+    (kernel 6.8.0-47-generic), Python 3.12.13, NumPy 2.4.4, pandas 3.0.2, SciPy 1.17.1,
+    scikit-learn 1.8.0, and scikit-learn-intelex 2026.0.0.
+    Benchmarks used the command prefix ``numactl --physcpubind=0-63 --membind=0,1``.
+
+    Results vary by use, configuration, and other factors, and testing may predate some
+    publicly available updates. See the `Intel Performance Index <https://www.intel.com/PerformanceIndex>`__.
 
 (`Benchmarks code <https://github.com/IntelPython/scikit-learn_bench>`__)
 

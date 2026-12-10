@@ -33,10 +33,14 @@ same algorithms to much larger problem sizes.
 
 .. figure:: d4p-kmeans-scale.jpg
     :align: center
+    :alt: Distributed K-Means runtime drops as nodes are added for fixed-size input. With input growing in proportion to the cluster, runtime stays roughly constant.
 
-    On a 32-node cluster (1280 cores) daal4py computed K-Means (10
-    clusters) of 1.12 TB of data in 107.4 seconds and 35.76 GB of data
-    in 4.8 seconds.
+    The benchmark measures K-Means for 10 clusters on 1 to 32 nodes, each with 40 cores
+    across two sockets and one or two MPI processes. For a fixed input of 16 million observations
+    with 300 features (35.76 GB), runtime drops from about 119 seconds in single-node
+    batch mode to 4.8 seconds at 32 nodes. With 16 million observations per node, runtime
+    stays near 107 seconds with two processes per node, reaching 107.4 seconds for 1.12 TB
+    at 32 nodes. One process per node takes about 120 to 128 seconds in the same scaling test.
 
 .. warning::
 
