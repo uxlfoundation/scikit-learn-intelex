@@ -342,10 +342,14 @@ Other Tasks
      - Only dense data is supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Missing values,
        infinite values, non-numeric inputs, sample weights, and single-row inputs to
-       ``fit`` or a first ``partial_fit`` are not supported. With |onedal| older than
-       2026.4, ``partial_fit`` calls after the first one are not supported. After a
-       ``fit`` or ``partial_fit`` call falls back to |sklearn|, later ``partial_fit``
-       calls also fall back until a ``fit`` runs on |onedal|.
+       :meth:`~sklearn.preprocessing.StandardScaler.fit` or a first
+       :meth:`~sklearn.preprocessing.StandardScaler.partial_fit` are not supported.
+       With |onedal| older than 2026.4, :meth:`~sklearn.preprocessing.StandardScaler.partial_fit`
+       calls after the first one are not supported. After a
+       :meth:`~sklearn.preprocessing.StandardScaler.fit` or
+       :meth:`~sklearn.preprocessing.StandardScaler.partial_fit` call falls back to |sklearn|,
+       later :meth:`~sklearn.preprocessing.StandardScaler.partial_fit` calls also fall back until a
+       :meth:`~sklearn.preprocessing.StandardScaler.fit` runs on |onedal|.
        Attributes computed on |onedal| from float32 data are float32 and accumulated in
        float32, so they are less precise than in |sklearn| when the absolute mean is
        much larger than the standard deviation.
@@ -663,10 +667,14 @@ Other Tasks
      - Only dense data is supported.
      - Estimator is **only** available in :doc:`preview mode <preview>`. Missing values,
        infinite values, non-numeric inputs, sample weights, and single-row inputs to
-       ``fit`` or a first ``partial_fit`` are not supported. With |onedal| older than
-       2026.4, ``partial_fit`` calls after the first one are not supported. After a
-       ``fit`` or ``partial_fit`` call falls back to |sklearn|, later ``partial_fit``
-       calls also fall back until a ``fit`` runs on |onedal|.
+       :meth:`~sklearn.preprocessing.StandardScaler.fit` or a first
+       :meth:`~sklearn.preprocessing.StandardScaler.partial_fit` are not supported.
+       With |onedal| older than 2026.4, :meth:`~sklearn.preprocessing.StandardScaler.partial_fit`
+       calls after the first one are not supported. After a
+       :meth:`~sklearn.preprocessing.StandardScaler.fit` or
+       :meth:`~sklearn.preprocessing.StandardScaler.partial_fit` call falls back to |sklearn|,
+       later :meth:`~sklearn.preprocessing.StandardScaler.partial_fit` calls also fall back until a
+       :meth:`~sklearn.preprocessing.StandardScaler.fit` runs on |onedal|.
        Attributes computed on |onedal| from float32 data are float32 and accumulated in
        float32, so they are less precise than in |sklearn| when the absolute mean is
        much larger than the standard deviation.
