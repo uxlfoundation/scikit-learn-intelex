@@ -8,7 +8,7 @@ Key facts:
 - Two usage modes: call `sklearnex.patch_sklearn()` before importing from `sklearn` (patching), or import estimators directly from `sklearnex` modules, e.g. `from sklearnex.cluster import DBSCAN`.
 - Only listed estimators and parameter combinations are accelerated; everything else silently runs stock scikit-learn. Set `SKLEARNEX_VERBOSE=INFO` to see which implementation ran.
 - GPU offload: `with sklearnex.config_context(target_offload="gpu"): ...`, or pass GPU arrays (dpnp, torch XPU tensors) with `SCIPY_ARRAY_API=1` and `config_context(array_api_dispatch=True)`.
-- `n_jobs` sets oneDAL threads (oneTBB). By default all available threads are used, unlike scikit-learn. Estimators are not meant to be run from parallel Python threads; use process-based parallelism.
+- `n_jobs` sets oneDAL threads (oneTBB). With `n_jobs=None`, all available threads are used unless a lower limit is inherited from joblib or threadpoolctl (e.g. inside `GridSearchCV`), unlike scikit-learn's single-threaded default. Estimators are not meant to be run from parallel Python threads; use process-based parallelism.
 - The `daal4py` module is deprecated in favor of `sklearnex`.
 
 ## Docs
@@ -26,7 +26,7 @@ Key facts:
 - [Parallelism](https://uxlfoundation.github.io/scikit-learn-intelex/latest/parallelism.html): `n_jobs` semantics and threading
 - [Additional parameters](https://uxlfoundation.github.io/scikit-learn-intelex/latest/additional_parameters.html): parameters and behaviors that differ from scikit-learn, e.g. histogram-based random forests
 - [Serialization](https://uxlfoundation.github.io/scikit-learn-intelex/latest/serialization.html): pickling fitted estimators
-- [Preview functionality](https://uxlfoundation.github.io/scikit-learn-intelex/latest/preview.html): `sklearnex.preview` estimators enabled via `SKLEARNEX_PREVIEW`
+- [Preview functionality](https://uxlfoundation.github.io/scikit-learn-intelex/latest/preview.html): `sklearnex.preview` estimators, importable directly or patched into `sklearn` via `SKLEARNEX_PREVIEW=1` or `patch_sklearn(preview=True)`
 - [FAQ](https://uxlfoundation.github.io/scikit-learn-intelex/latest/faq.html): relationship to scikit-learn, drop-in compatibility, version support
 
 ## Advanced
