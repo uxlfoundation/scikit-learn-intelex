@@ -14,6 +14,7 @@
 # limitations under the License.
 # ==============================================================================
 
+import os
 import subprocess
 import sys
 import unittest
@@ -25,6 +26,23 @@ from bs4 import BeautifulSoup
 
 class MarkdownExportTest(unittest.TestCase):
     """Test conversion of Sphinx constructs used in the published site."""
+
+    def test_every_built_page_has_markdown(self) -> None:
+        """Check the full Sphinx output when the docs build is available."""
+        html_dir = os.environ.get("DOCS_HTML_DIR")
+        if not html_dir:
+            self.skipTest("DOCS_HTML_DIR is required for the full build check")
+
+        root = Path(html_dir)
+        html_pages = {page.relative_to(root) for page in root.rglob("*.html")}
+        markdown_pages = {page.relative_to(root) for page in root.rglob("*.md")}
+        self.assertIn(Path("index.html"), html_pages)
+        self.assertSetEqual(
+            markdown_pages, {page.with_suffix(".md") for page in html_pages}
+        )
+        for page in sorted(markdown_pages):
+            with self.subTest(page=page):
+                self.assertTrue((root / page).read_text(encoding="utf-8").strip())
 
     def test_preserves_document_content(self) -> None:
         """Keep tab contents, table cells, anchors, links, and notebook assets."""
