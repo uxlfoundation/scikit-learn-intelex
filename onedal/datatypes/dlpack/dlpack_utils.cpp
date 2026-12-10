@@ -66,7 +66,7 @@ dal::data_layout get_dlpack_layout(const DLTensor& tensor) {
     // if 1 column array, also row major
     // if strides of rows = c_count elements, and columns = 1, also row major
     if (strides == NULL || c_count == 1 || (strides[0] == c_count && strides[1] == 1) ||
-        (strides[1] == r_count && r_count == 1)) {
+        (strides[1] == 1 && r_count == 1)) {
         return dal::data_layout::row_major;
     }
     else if (strides[0] == 1 && strides[1] == r_count) {
