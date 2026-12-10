@@ -29,7 +29,7 @@ To build Extension for scikit-Learn documentation locally:
 
 2. Install the `scikit-learn-intelex` package.
 
-3. Install required documentation builder dependencies using `pip`:
+3. Install Pandoc and the Python dependencies:
 
 		pip install -r requirements-doc.txt
 
@@ -37,14 +37,7 @@ To build Extension for scikit-Learn documentation locally:
 
 		cd scikit-learn-intelex/doc
 
-5. Run the ``build-doc.sh`` script. 
-
-The build writes the site to `_build/html`. With Pandoc installed, run the
-Markdown export from the `doc` directory:
-
-```bash
-python export_markdown.py _build/html
-```
+5. Run `./build-doc.sh` to build HTML and Markdown in `_build/html`.
 
 The release workflow publishes a `.md` file alongside each `.html` page.
 Replace `.html` with `.md` in the page URL. Start at
