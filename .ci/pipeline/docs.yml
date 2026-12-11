@@ -77,9 +77,11 @@ jobs:
       ./conda-recipe/build.sh
     displayName: 'Build daal4py/sklearnex'
   - script: |
+      set -e
       export LD_LIBRARY_PATH=$(dirname $(dirname $(which python)))/lib:$LD_LIBRARY_PATH
       cd doc
       ./build-doc.sh
+      DOCS_HTML_DIR=_build/html python -m unittest test_export_markdown
     displayName: 'Build scikit-learn-intelex documentation'
   - script: |
       mkdir $(Build.ArtifactStagingDirectory)/html/sklearnex

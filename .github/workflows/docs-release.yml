@@ -97,6 +97,13 @@ jobs:
         cd doc
         ./build-doc.sh --gh-pages
 
+        # A manually selected tag may predate the exporter.
+        html_dir="_build/scikit-learn-intelex/$SHORT_DOC_VERSION"
+        if [[ ! -f "$html_dir/index.md" ]]; then
+          git show "$GITHUB_SHA:doc/export_markdown.py" > "$RUNNER_TEMP/export_markdown.py"
+          python "$RUNNER_TEMP/export_markdown.py" "$html_dir"
+        fi
+
     - name: Setup Pages
       uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 

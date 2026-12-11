@@ -183,7 +183,7 @@ For development purposes, it's helpful to build the docs locally to inspect them
 Requirements
 ************
 
-Being based off Sphinx, the scripts for building documentation require a Python environment with documentation-related packages installed. The locked requirements (and note that in many cases specific versions of the dependencies might be needed) are available in file `requirements-doc.txt <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/requirements-doc.txt>`__. They can be installed from the root of the repository as follows:
+Install Pandoc and the Sphinx dependencies in `requirements-doc.txt <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/requirements-doc.txt>`__. Run the following command from the repository root to install the Python dependencies.
 
 .. code-block:: bash
 
@@ -202,7 +202,7 @@ With the necessary dependencies being installed, the docs can then be built loca
 
 .. note:: The script accepts additional arguments and environment variables which are used for the versioned doc pages hosted on GitHub pages. Those are not meant to be used for local development.
 
-The script will copy over necessary files to the docs folder and make calls to Sphinx to build the docs as HTML. After that script is executed for the first time, if no new embedded notebooks / examples  from ``.py`` files have been added, the docs can be built without the script using the provided ``Makefile``:
+The script copies the notebooks and writes HTML and Markdown to ``doc/_build/html``. For a quick HTML rebuild after the notebooks have been copied, use the ``Makefile``.
 
 .. code-block:: bash
 

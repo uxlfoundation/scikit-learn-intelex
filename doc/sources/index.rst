@@ -22,6 +22,7 @@
    Quick Start <self>
    installation.rst
    about.rst
+   benchmarks.rst
    faq.rst
 
 .. toctree::
@@ -108,8 +109,9 @@ Features:
 
 .. image:: _static/scikit-learn-acceleration.PNG
   :width: 800
+  :alt: Training and inference speedups over scikit-learn for FP32 and FP64 workloads. LinearRegression training reaches 48.5x and NuSVR prediction reaches 395.8x.
 
-(`Benchmarks code <https://github.com/IntelPython/scikit-learn_bench>`__)
+See the :doc:`full benchmark results and test configuration <benchmarks>`.
 
 See :doc:`about` for more information.
 
