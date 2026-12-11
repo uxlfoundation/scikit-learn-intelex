@@ -275,8 +275,8 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
                         "partial_fit after the first batch requires oneDAL >= 2026.4",
                     ),
                     (
-                        not continuing or hasattr(self, "_onedal_estimator"),
-                        "Earlier batches were fitted by scikit-learn",
+                        not continuing or self._onedal_can_resume(),
+                        "Earlier batches cannot be continued on oneDAL",
                     ),
                 ]
             )
@@ -323,14 +323,14 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
         mean = self._onedal_estimator.mean_
         # oneDAL's variance divides by n - 1; scikit-learn's divides by n.
         variance = self._onedal_estimator.variance_ * ((n - 1) / n)
-        # Constant features get exactly zero variance, as in scikit-learn.
-        variance[self._onedal_estimator.min_ == self._onedal_estimator.max_] = 0.0
         # As in scikit-learn, var_ from earlier batches keeps updating after
         # set_params(with_std=False).
         keep_var = self.with_std or getattr(self, "var_", None) is not None
+        # Features scikit-learn treats as constant get exactly zero variance.
+        constant_mask = _is_constant_feature(variance, mean, n)
+        variance[constant_mask] = 0.0
         self.mean_ = mean
         self.var_ = variance
-        constant_mask = _is_constant_feature(variance, mean, n)
         self.scale_ = _handle_zeros_in_scale(
             xp.sqrt(variance), copy=False, constant_mask=constant_mask
         )
@@ -353,11 +353,12 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
             reset=first_pass,
         )
 
-        if first_pass:
-            # min and max only detect constant features.
+        if not hasattr(self, "_onedal_estimator"):
             self._onedal_estimator = self._onedal_incremental_basic_statistics(
-                result_options=["mean", "variance", "min", "max"]
+                result_options=["mean", "variance"]
             )
+            if not first_pass:
+                self._onedal_load_state(X, queue)
         self._onedal_estimator.partial_fit(X, queue=queue)
 
         n_samples = X.shape[0] if first_pass else int(self.n_samples_seen_) + X.shape[0]
@@ -366,13 +367,39 @@ class StandardScaler(oneDALEstimator, _sklearn_StandardScaler):
 
         self._onedal_finalize_fit()
 
+    def _onedal_can_resume(self):
+        if hasattr(self, "_onedal_estimator"):
+            return True
+        # After a scikit-learn batch, oneDAL restarts from mean_, var_ and a
+        # positive whole-number n_samples_seen_ shared by all features.
+        n = self.n_samples_seen_
+        return (
+            getattr(self, "var_", None) is not None
+            and getattr(n, "ndim", 0) == 0
+            and float(n).is_integer()
+            and float(n) > 0
+        )
+
+    def _onedal_load_state(self, X, queue):
+        xp, _, device = get_namespace_and_device(X)
+        n = float(self.n_samples_seen_)
+        mean = xp.reshape(xp.asarray(self.mean_, dtype=X.dtype, device=device), (1, -1))
+        var = xp.reshape(xp.asarray(self.var_, dtype=X.dtype, device=device), (1, -1))
+        self._onedal_estimator._create_model(
+            xp.full((1, 1), n, dtype=X.dtype, device=device),
+            n * mean,
+            n * (var + mean * mean),
+            n * var,
+            queue=queue,
+        )
+
     def _onedal_fit(self, X, y=None, sample_weight=None, queue=None):
         self._reset()
         self._onedal_partial_fit(X, queue=queue)
         return self
 
     def _sklearn_partial_fit(self, X, y=None, sample_weight=None):
-        # oneDAL misses this batch, so later batches stay in scikit-learn.
+        # oneDAL misses this batch; the next oneDAL batch reloads the state.
         if hasattr(self, "_onedal_estimator"):
             del self._onedal_estimator
         return _sklearn_StandardScaler.partial_fit(self, X, y, sample_weight)

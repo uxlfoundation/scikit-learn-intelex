@@ -299,8 +299,11 @@ def test_standard_scaler_interleaved_partial_fit(fallback):
         scaler.partial_fit(X1)
         scaler.partial_fit(*args, **kwargs)
         scaler.partial_fit(X3)
-    # oneDAL lacks the scikit-learn batch, so it must not be used again
-    assert not hasattr(scaler_ex, "_onedal_estimator")
+    # oneDAL picks up from the scikit-learn batch, unless the weights left a
+    # fractional n_samples_seen_
+    assert hasattr(scaler_ex, "_onedal_estimator") == (
+        fallback == "sparse" and daal_check_version((2026, "P", 400))
+    )
 
     assert_allclose(scaler_ex.mean_, scaler_sk.mean_)
     assert_allclose(scaler_ex.var_, scaler_sk.var_)
