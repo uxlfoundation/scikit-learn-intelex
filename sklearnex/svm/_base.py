@@ -841,12 +841,8 @@ class BaseSVC(BaseSVM):
 
         if self.classes_.shape[0] > 2 and daal_check_version((2026, "P", 300)):
             self._n_support = self._onedal_estimator.n_support_per_class_
-            if self._n_support is not None:
-                xp, _ = get_namespace(self._n_support)
-                self._n_support = xp.reshape(self._n_support, (-1,))
-            else:
-                xp, _, device = get_namespace_and_device(X)
-                self._n_support = xp.empty(0, device=device)
+            xp, _ = get_namespace(self._n_support)
+            self._n_support = xp.reshape(self._n_support, (-1,))
         else:
             indices = xp.take(y, self.support_, axis=0)
             if sklearn_check_version("1.9"):

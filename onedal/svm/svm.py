@@ -148,16 +148,7 @@ class BaseSVM(ABC):
         # Not applicable to regressors, nor binary classifiers, nor oneDAL<2026.3
         self.n_support_per_class_ = getattr(result.model, "n_support_per_class", None)
         if self.n_support_per_class_ is not None:
-            if self.n_support_per_class_.shape[0]:
-                self.n_support_per_class_ = from_table(self.n_support_per_class_, like=X)
-            else:
-                # Note: conversion through 'from_table' would fail when there are
-                # zero rows in the data. Due to design rules, it's not possible to
-                # use the 'xp' namespace at this point to generate an empty array,
-                # as it is obtained through scikit-learn utils that are not supposed
-                # to be imported within the onedal module. Hence, this scenario later
-                # on requires post-processing.
-                self.n_support_per_class_ = None
+            self.n_support_per_class_ = from_table(self.n_support_per_class_, like=X)
 
         self._onedal_model = result.model
         return self
