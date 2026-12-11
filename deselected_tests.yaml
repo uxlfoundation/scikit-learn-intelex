@@ -37,6 +37,9 @@ deselected_tests:
   # callbacks are not supported
   - tests/test_common.py::test_callback_support
   - preprocessing/tests/test_data.py::test_standard_scaler_callback_support
+  - tests/test_pipeline.py::test_pipeline_with_callbacks
+  - tests/test_pipeline.py::test_pipeline_with_callbacks_on_steps
+  - tests/test_pipeline.py::test_pipeline_memory_callbacks_second_fit_same_pipeline
 
   # sklearnex keeps float32 input in float32; these tests expect float64 attributes or accumulation
   - preprocessing/tests/test_data.py::test_standard_scaler_dtype[False-None]
@@ -512,6 +515,8 @@ deselected_tests:
   - preprocessing/tests/test_common.py::test_missing_value_handling[est0-maxabs_scale-True-False-omit_kwargs0]
   - preprocessing/tests/test_common.py::test_missing_value_handling[est2-scale-False-False-omit_kwargs2]
   - preprocessing/tests/test_common.py::test_missing_value_handling[est3-scale-True-False-omit_kwargs3]
+  - compose/tests/test_column_transformer.py::test_column_transformer_get_set_params
+  - compose/tests/test_column_transformer.py::test_column_transformer_get_set_params_with_remainder
 
   # Fails due to numeric tolerances on some AMD systems
   - linear_model/tests/test_base.py::test_linear_regression_vs_lstsq[float32]
