@@ -26,6 +26,9 @@ from daal4py.sklearn._utils import _package_check_version
 from onedal import _default_backend, _dpc_backend
 from onedal._device_offload import supports_queue
 from onedal.datatypes import from_table, return_type_constructor, to_table
+from onedal.tests.utils._dataframes_support import (
+    torch_available,
+)
 from onedal.utils._third_party import dpctl_available
 
 backend = _dpc_backend or _default_backend
@@ -47,6 +50,9 @@ from onedal.tests.utils._dataframes_support import (
     get_dataframes_and_queues,
 )
 from onedal.tests.utils._device_selection import get_queues
+
+if torch_available:
+    import torch
 
 data_shapes = [
     pytest.param((1000, 100), id="(1000, 100)"),  # 2-D array
@@ -957,3 +963,21 @@ def test_csr_indices_retyped_after_construction(index_dtype):
     result = BasicStatistics(result_options="sum").fit(X)
 
     assert_allclose(result.sum_, expected, rtol=0, atol=1e-9)
+
+
+@pytest.mark.skipif(not torch_available, reason="Test about pytorch which is unavailable")
+def test_torch_non_contiguous():
+    x = torch.arange(24, dtype=torch.float32, device="cpu").reshape(4, 6)[:, ::2]
+    tbl = to_table(x)
+    x_roundtrip = from_table(tbl)
+    np.testing.assert_array_equal(
+        x_roundtrip, np.arange(24).reshape(4, 6)[:, ::2].astype(np.float32)
+    )
+
+
+@pytest.mark.skipif(not torch_available, reason="Test about pytorch which is unavailable")
+def test_torch_strided_singlerow():
+    x = torch.arange(12, dtype=torch.float32, device="cpu").reshape(2, 6)[::2, :3]
+    tbl = to_table(x)
+    x_roundtrip = from_table(tbl)
+    np.testing.assert_array_equal(x_roundtrip, np.array([[0, 1, 2]]))
