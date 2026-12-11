@@ -234,6 +234,16 @@ Clustering
        - ``metric`` != `'euclidean'` or `'minkowski'` with ``p`` != `2`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
      - Only dense data is supported
+   * - :obj:`sklearn.cluster.HDBSCAN`
+     - All parameters are supported except:
+
+       - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
+       - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric_params`` with keys other than ``p``
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
+
+       Estimator is **only** available in :doc:`preview mode <preview>`.
+     - Only dense data is supported
 
 Dimensionality Reduction
 ************************
@@ -554,6 +564,16 @@ Clustering
 
        - ``metric`` != `'euclidean'`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
+     - Only dense data is supported
+   * - :obj:`sklearn.cluster.HDBSCAN`
+     - All parameters are supported except:
+
+       - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
+       - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric_params`` with keys other than ``p``
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
+
+       Estimator is **only** available in :doc:`preview mode <preview>`.
      - Only dense data is supported
 
 Dimensionality Reduction
