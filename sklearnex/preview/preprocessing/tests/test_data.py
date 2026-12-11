@@ -21,7 +21,9 @@ import pytest
 from numpy.testing import assert_allclose
 from scipy import sparse as sp
 from sklearn.preprocessing import MaxAbsScaler as _sklearn_MaxAbsScaler
+from sklearn.preprocessing import StandardScaler as _sklearn_StandardScaler
 
+from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
     _as_numpy,
     _assert_in_namespace,
@@ -30,7 +32,7 @@ from onedal.tests.utils._dataframes_support import (
     get_dataframes_and_queues,
 )
 from sklearnex import config_context
-from sklearnex.preview.preprocessing import MaxAbsScaler
+from sklearnex.preview.preprocessing import MaxAbsScaler, StandardScaler
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -147,3 +149,182 @@ def test_max_abs_scaler_array_api_dispatch(dataframe, queue):
     # Testing that after artificially modifying the scaler properties, the transform
     # executes normally (just returns the raw variables over 1.0 logic).
     assert_allclose(X_np, X_trans_modified_np)
+
+
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+def test_sklearnex_import_StandardScaler(dataframe, queue):
+    rng = np.random.default_rng(seed=42)
+    X = rng.random((10, 4))
+    X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+
+    est = StandardScaler().fit(X)
+    assert "sklearnex" in est.__module__
+
+
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(
+        "numpy,pandas" if not sklearn_check_version("1.8") else None
+    ),
+)
+def test_standard_scaler_fit_transform_inverse_transform(dataframe, queue):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((50, 5))
+    X[:, 0] *= 10
+    X[:, 1] += 5
+    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+
+    # non-numpy array API inputs (e.g. dpnp) require array_api_dispatch
+    array_api = dataframe not in ("numpy", "pandas")
+    context = config_context(array_api_dispatch=True) if array_api else nullcontext()
+
+    scaler_sk = _sklearn_StandardScaler()
+    X_trans_sk = scaler_sk.fit_transform(X)
+
+    scaler_ex = StandardScaler()
+    with context:
+        X_trans_ex = scaler_ex.fit_transform(X_df)
+        X_back = scaler_ex.inverse_transform(X_trans_ex)
+
+    _assert_in_namespace(scaler_ex.scale_, dataframe)
+    assert_allclose_numpy(scaler_ex.mean_, scaler_sk.mean_)
+    assert_allclose_numpy(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose_numpy(scaler_ex.scale_, scaler_sk.scale_)
+    assert_allclose(_as_numpy(X_trans_ex), X_trans_sk)
+    assert_allclose(_as_numpy(X_back), X, atol=1e-10)
+
+
+# batches after the first fall back to scikit-learn before oneDAL 2026.4
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(
+        "numpy,pandas" if not sklearn_check_version("1.8") else None
+    ),
+)
+@pytest.mark.parametrize("first_call", ["fit", "partial_fit"])
+def test_standard_scaler_dense_partial_fit(dataframe, queue, first_call):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((100, 3))
+    batches = [X[:30], X[30:31], X[31:70], X[70:]]
+
+    scaler_sk = _sklearn_StandardScaler()
+    for batch in batches:
+        scaler_sk.partial_fit(batch)
+
+    array_api = dataframe not in ("numpy", "pandas")
+    context = config_context(array_api_dispatch=True) if array_api else nullcontext()
+
+    scaler_ex = StandardScaler()
+    with context:
+        for i, batch in enumerate(batches):
+            batch_df = _convert_to_dataframe(batch, sycl_queue=queue, target_df=dataframe)
+            getattr(scaler_ex, first_call if i == 0 else "partial_fit")(batch_df)
+            assert hasattr(scaler_ex, "_onedal_estimator") == (
+                i == 0 or daal_check_version((2026, "P", 400))
+            )
+
+    assert int(scaler_ex.n_samples_seen_) == scaler_sk.n_samples_seen_
+    _assert_in_namespace(scaler_ex.scale_, dataframe)
+    assert_allclose_numpy(scaler_ex.mean_, scaler_sk.mean_)
+    assert_allclose_numpy(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose_numpy(scaler_ex.scale_, scaler_sk.scale_)
+
+
+@pytest.mark.parametrize("with_std", [True, False])
+def test_standard_scaler_set_params_after_partial_fit(with_std):
+    # fitted attributes must not change with parameters set after partial_fit
+    X = np.random.default_rng(seed=42).standard_normal((40, 4))
+    scaler = StandardScaler(with_std=with_std).partial_fit(X)
+    scaler.set_params(with_std=not with_std)
+    if with_std:
+        assert_allclose(scaler.var_, X.var(axis=0))
+        assert_allclose(scaler.scale_, X.std(axis=0))
+    else:
+        assert scaler.var_ is None and scaler.scale_ is None
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize(
+    "X, n_samples_seen",
+    [
+        (np.array([[1.0, 2.0]]), 1),
+        (np.array([["1", "2"], ["nan", "4"], ["3", "6"]]), [2, 3]),
+    ],
+)
+def test_standard_scaler_fallback_inputs(X, n_samples_seen):
+    # one row and NaN hidden in a string array go to scikit-learn
+    scaler_ex = StandardScaler().fit(X)
+    assert not hasattr(scaler_ex, "_onedal_estimator")
+    assert_allclose(scaler_ex.n_samples_seen_, n_samples_seen)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("first_call", ["fit", "partial_fit"])
+@pytest.mark.parametrize("refit", ["sparse", "sample_weight"])
+def test_standard_scaler_refit_after_onedal(first_call, refit):
+    rng = np.random.default_rng(seed=42)
+    X = rng.standard_normal((20, 4))
+    if refit == "sparse":
+        args, kwargs = (sp.csr_matrix(X),), {}
+    else:
+        args, kwargs = (X,), {"sample_weight": rng.random(20)}
+
+    # oneDAL state from the first call must not leak into a refit that falls back
+    scaler_ex = StandardScaler(with_mean=False)
+    getattr(scaler_ex, first_call)(rng.standard_normal((30, 4)))
+    assert hasattr(scaler_ex, "_onedal_estimator")
+    scaler_ex.fit(*args, **kwargs)
+    assert not hasattr(scaler_ex, "_onedal_estimator")
+
+    scaler_sk = _sklearn_StandardScaler(with_mean=False).fit(*args, **kwargs)
+    assert_allclose(scaler_ex.n_samples_seen_, scaler_sk.n_samples_seen_)
+    assert_allclose(scaler_ex.var_, scaler_sk.var_)
+    assert_allclose(scaler_ex.scale_, scaler_sk.scale_)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("fallback", ["sparse", "sample_weight"])
+def test_standard_scaler_interleaved_partial_fit(fallback):
+    rng = np.random.default_rng(seed=42)
+    X1, X2, X3 = (rng.standard_normal((20, 4)) + 5 for _ in range(3))
+    if fallback == "sparse":
+        args, kwargs = (sp.csr_matrix(X2),), {}
+    else:
+        args, kwargs = (X2,), {"sample_weight": rng.random(20)}
+
+    scaler_ex = StandardScaler(with_mean=False)
+    scaler_sk = _sklearn_StandardScaler(with_mean=False)
+    for scaler in [scaler_ex, scaler_sk]:
+        scaler.partial_fit(X1)
+        scaler.partial_fit(*args, **kwargs)
+        scaler.partial_fit(X3)
+    # oneDAL picks up from the scikit-learn batch, unless the weights left a
+    # fractional n_samples_seen_
+    assert hasattr(scaler_ex, "_onedal_estimator") == (
+        fallback == "sparse" and daal_check_version((2026, "P", 400))
+    )
+
+    assert_allclose(scaler_ex.mean_, scaler_sk.mean_)
+    assert_allclose(scaler_ex.var_, scaler_sk.var_)
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize(
+    "params", [{"with_std": False}, {"with_mean": False, "with_std": False}]
+)
+def test_standard_scaler_set_params_between_partial_fits(params):
+    rng = np.random.default_rng(seed=42)
+    X1, X2 = rng.standard_normal((20, 4)), rng.standard_normal((30, 4))
+
+    scaler_ex = StandardScaler().partial_fit(X1).set_params(**params).partial_fit(X2)
+    scaler_sk = _sklearn_StandardScaler().partial_fit(X1).set_params(**params)
+    scaler_sk.partial_fit(X2)
+
+    assert scaler_ex.n_samples_seen_ == scaler_sk.n_samples_seen_
+    for attr in ["mean_", "var_", "scale_"]:
+        expected = getattr(scaler_sk, attr)
+        if expected is None:
+            assert getattr(scaler_ex, attr) is None
+        else:
+            assert_allclose(getattr(scaler_ex, attr), expected)
