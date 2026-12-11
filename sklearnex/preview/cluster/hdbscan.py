@@ -37,11 +37,7 @@ from onedal._device_offload import _transfer_to_host
 from ..._device_offload import dispatch
 from ..._utils import PatchingConditionsChain
 from ...base import oneDALEstimator
-from ...utils._array_api import (
-    base_move_estimator_to,
-    enable_array_api,
-    get_namespace,
-)
+from ...utils._array_api import base_move_estimator_to, enable_array_api
 from ...utils.validation import assert_all_finite, validate_data
 
 if sklearn_check_version("1.9"):
@@ -150,7 +146,7 @@ def _onedal_metric(metric, metric_params, algorithm):
     return "minkowski", float(p)
 
 
-def _non_finite_rows(X, xp):
+def _non_finite_rows(X, xp, device):
     """Classify the samples the way scikit-learn's 'HDBSCAN.fit' does.
 
     Parameters
@@ -159,6 +155,8 @@ def _non_finite_rows(X, xp):
         The data, in any namespace.
     xp : module
         The namespace of 'X'.
+    device : device or None
+        The device of 'X', as 'get_namespace_and_device' returns it.
 
     Returns
     -------
@@ -175,7 +173,7 @@ def _non_finite_rows(X, xp):
     if isinstance(X, np.ndarray):
         reduced = np.sum(X, axis=1, dtype=np.float64)
     else:
-        dtype = _max_precision_float_dtype(xp, get_namespace_and_device(X)[2])
+        dtype = _max_precision_float_dtype(xp, device)
         reduced = _transfer_to_host(xp.sum(X, axis=1, dtype=dtype))[1][0]
     reduced = np.asarray(reduced)
     return (
@@ -185,12 +183,11 @@ def _non_finite_rows(X, xp):
     )
 
 
-def _move_like(indices, reference):
-    """Move host 'indices' to the namespace and device of 'reference'."""
+def _move_indices(indices, xp, device):
+    """Move host 'indices' to the namespace 'xp' and to 'device'."""
     # array API is enabled from scikit-learn 1.9, before it the data is NumPy
     if not sklearn_check_version("1.9"):
         return indices
-    xp, _, device = get_namespace_and_device(reference)
     return move_to(indices, xp=xp, device=device)
 
 
@@ -219,7 +216,7 @@ if daal_check_version((2026, "P", 300)):
                     FutureWarning,
                 )
 
-            xp, _ = get_namespace(X)
+            xp, _, device = get_namespace_and_device(X)
             X = validate_data(
                 self,
                 X,
@@ -235,10 +232,10 @@ if daal_check_version((2026, "P", 300)):
 
             # as in scikit-learn, the samples with non-finite values are left out of
             # the clustering and labelled after it
-            non_finite = _non_finite_rows(X, xp)
+            non_finite = _non_finite_rows(X, xp, device)
             if non_finite is not None:
                 finite, infinite, missing = non_finite
-                X = xp.take(X, _move_like(finite, X), axis=0)
+                X = xp.take(X, _move_indices(finite, xp, device), axis=0)
 
             metric, degree = _onedal_metric(
                 self.metric, self.metric_params, self.algorithm
@@ -302,14 +299,13 @@ if daal_check_version((2026, "P", 300)):
             order = np.concatenate([finite, infinite, missing])
             position = np.empty_like(order)
             position[order] = np.arange(n_samples)
-            position = _move_like(position, labels)
-            dev = get_namespace_and_device(labels)[2]
+            position = _move_indices(position, xp, device)
 
             def full(values, dtype, infinite_value, missing_value):
                 parts = [
                     xp.astype(values, dtype),
-                    xp.full(len(infinite), infinite_value, dtype=dtype, device=dev),
-                    xp.full(len(missing), missing_value, dtype=dtype, device=dev),
+                    xp.full(len(infinite), infinite_value, dtype=dtype, device=device),
+                    xp.full(len(missing), missing_value, dtype=dtype, device=device),
                 ]
                 return xp.take(xp.concat(parts), position, axis=0)
 
@@ -361,9 +357,9 @@ if daal_check_version((2026, "P", 300)):
 
             # only for the checks below, '_onedal_fit' validates the data
             try:
-                xp, _ = get_namespace(X)
+                xp, _, device = get_namespace_and_device(X)
                 X = check_array(X, dtype="numeric", ensure_all_finite=False)
-                non_finite = _non_finite_rows(X, xp)
+                non_finite = _non_finite_rows(X, xp, device)
             except (TypeError, ValueError):
                 patching_status.and_conditions(
                     [(False, "X does not pass the validation of scikit-learn.")]
