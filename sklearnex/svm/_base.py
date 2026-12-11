@@ -1166,7 +1166,7 @@ class BaseSVR(BaseSVM):
                 self._support_vectors_internal.indptr = (
                     self._support_vectors_internal.indptr.astype(np.int32)
                 )
-                # Here scikit-learn would not produce a shape (1,0)
+                # Here scikit-learn would produce a shape (1,0)
                 self._dual_coef_internal = self._dual_coef_internal.__class__(
                     (
                         np.empty(0),
