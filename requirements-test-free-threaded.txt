@@ -25,7 +25,7 @@ scikit-learn==1.9.1
 pandas==3.1.2
 xgboost==3.4.1
 lightgbm==4.7.0
-treelite==4.8.1
+treelite==4.9.0
 array-api-compat==1.16.0
 array-api-strict==2.6.1
 packaging==26.4
