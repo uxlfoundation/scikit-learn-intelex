@@ -412,6 +412,7 @@ static PyObject *convert_to_numpy_impl(
     std::int64_t row_count,
     std::int64_t column_count = 0,
     const dal::data_layout &layout = dal::data_layout::row_major) {
+    // column_count = 0 used only for table conversions to sparse arrays
     const int size_dims = column_count == 0 ? 1 : 2;
     npy_intp dims[2] = { static_cast<npy_intp>(row_count), static_cast<npy_intp>(column_count) };
 
@@ -528,8 +529,8 @@ static PyObject *convert_to_py_from_csr_impl(const csr_table &table) {
 PyObject *convert_to_pyobject(const dal::table &input) {
     PyObject *res = nullptr;
     if (!input.has_data()) {
-        npy_intp dims[1] = { static_cast<npy_intp>(0) };
-        return PyArray_EMPTY(1, dims, NPY_INT32, 0);
+        npy_intp dims[2] = { static_cast<npy_intp>(0), static_cast<npy_intp>(0) };
+        return PyArray_EMPTY(2, dims, NPY_INT32, 0);
     }
     if (input.get_kind() == dal::homogen_table::kind()) {
         const auto &homogen_input = static_cast<const dal::homogen_table &>(input);
