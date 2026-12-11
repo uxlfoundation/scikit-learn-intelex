@@ -65,6 +65,9 @@ cp -R doc/_build/scikit-learn-intelex/$SHORT_DOC_VERSION/* $TEMP_DOC_FOLDER/late
 # Copy index.html
 cp doc/_build/scikit-learn-intelex/index.html $TEMP_DOC_FOLDER/
 
+# Unversioned on purpose: its links target /latest/
+cp doc/llms.txt $TEMP_DOC_FOLDER/
+
 # Generate versions.json
 mkdir -p $TEMP_DOC_FOLDER
 echo "[" > $TEMP_DOC_FOLDER/versions.json
