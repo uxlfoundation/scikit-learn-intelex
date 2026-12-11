@@ -168,6 +168,11 @@ Note that some cases of estimator-specific methods are still fully array API com
 for example, :meth:`sklearn.neighbors.NearestNeighbors.kneighbors` will produce outputs
 of array API classes when fitted to them.
 
+Besides methods, in cases of estimators with public attributes that are dynamically defined
+by |sklearn|, such as attributes like ``coef_`` in :obj:`sklearn.svm.SVC`, not all of
+the public attributes might end up being as the array API class that was used, and not
+all of the dynamically-defined attributes might be accessible when using array API classes.
+
 For :obj:`sklearn.linear_model.LogisticRegression`, array API coverage is limited to cases where the input array
 is allocated on a GPU device, so passing array API inputs on CPU other than NumPy arrays will not result
 in calling accelerated routines from the |sklearnex|.
@@ -192,6 +197,10 @@ This function is only supported for the following estimators from the |sklearnex
 - :obj:`sklearn.neighbors.KNeighborsRegressor`
 - :obj:`sklearn.neighbors.KNeighborsClassifier`
 - :obj:`sklearn.neighbors.LocalOutlierFactor`
+- :obj:`sklearn.svm.SVC`
+- :obj:`sklearn.svm.SVR`
+- :obj:`sklearn.svm.NuSVC`
+- :obj:`sklearn.svm.NuSVR`
 
 In the cases of KNN classes (:obj:`~sklearn.neighbors.NearestNeighbors`,
 :obj:`~sklearn.neighbors.KNeighborsRegressor`,
@@ -201,6 +210,12 @@ fitted with constructor parameters and data with :ref:`GPU support <algorithms>`
 estimator like ``NearestNeighbors(algorithm="brute")`` is movable, whereas
 ``NearestNeighbors(algorithm="kd_tree")`` is not. :doc:`SPMD estimators <distributed-mode>`
 of the KNN family cannot be moved.
+
+Note that, while estimator movements are supported for classes such as :obj:`sklearn.svm.SVC`,
+GPU support in all classes that work with array API is still subject to the limitations
+described in :doc:`algorithms` - for instance, multi-class classification for :obj:`~sklearn.svm.SVC`
+is not supported on GPU, so a multi-class :obj:`~sklearn.svm.SVC` classifier that was
+first fitted on CPU and then moved to GPU won't be able to make predictions on GPU.
 
 The following estimators cannot be moved, but when using array API, can be used to make predictions on both CPU and GPU data regardless of the device of the data to which they were fitted:
 

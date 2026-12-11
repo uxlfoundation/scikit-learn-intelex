@@ -41,13 +41,16 @@ if sklearn_check_version("1.9"):
         "feature_names_in_",
     ]
 
-    def assert_public_attributes_are_in_namespace(estimator, xp, device):
+    def assert_public_attributes_are_in_namespace(estimator, xp, device, attrs_skip=None):
+        if attrs_skip is None:
+            attrs_skip = list()
         for attr in dir(estimator):
             if (
                 attr not in UNMOVABLE_ATTRIBUTES
                 and not attr.startswith("_")
                 and attr.endswith("_")
                 and is_array_api_obj(getattr(estimator, attr))
+                and attr not in attrs_skip
             ):
                 xp_obj, _, device_obj = get_namespace_and_device(getattr(estimator, attr))
                 assert (
