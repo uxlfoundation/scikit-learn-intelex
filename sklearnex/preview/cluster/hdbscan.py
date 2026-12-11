@@ -24,8 +24,10 @@ from sklearn.cluster._hdbscan.hdbscan import (
     _OUTLIER_ENCODING,
     remap_single_linkage_tree,
 )
-from sklearn.utils._array_api import _max_precision_float_dtype
-from sklearn.utils._array_api import device as _device
+from sklearn.utils._array_api import (
+    _max_precision_float_dtype,
+    get_namespace_and_device,
+)
 from sklearn.utils.validation import check_array
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
@@ -43,7 +45,7 @@ from ...utils._array_api import (
 from ...utils.validation import assert_all_finite, validate_data
 
 if sklearn_check_version("1.9"):
-    from sklearn.utils._array_api import get_namespace_and_device, move_to
+    from sklearn.utils._array_api import move_to
 
 # 'sklearn.cluster._hdbscan._tree.HIERARCHY_dtype', repeated so that a rename in
 # that private module breaks only 'dbscan_clustering', not the whole patching
@@ -173,7 +175,7 @@ def _non_finite_rows(X, xp):
     if isinstance(X, np.ndarray):
         reduced = np.sum(X, axis=1, dtype=np.float64)
     else:
-        dtype = _max_precision_float_dtype(xp, _device(X))
+        dtype = _max_precision_float_dtype(xp, get_namespace_and_device(X)[2])
         reduced = _transfer_to_host(xp.sum(X, axis=1, dtype=dtype))[1][0]
     reduced = np.asarray(reduced)
     return (
@@ -301,7 +303,7 @@ if daal_check_version((2026, "P", 300)):
             position = np.empty_like(order)
             position[order] = np.arange(n_samples)
             position = _move_like(position, labels)
-            dev = _device(labels)
+            dev = get_namespace_and_device(labels)[2]
 
             def full(values, dtype, infinite_value, missing_value):
                 parts = [
