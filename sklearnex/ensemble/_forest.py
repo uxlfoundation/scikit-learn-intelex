@@ -64,6 +64,26 @@ from ..utils.validation import _check_sample_weight, assert_all_finite, validate
 if sklearn_check_version("1.9"):
     from sklearn.utils._array_api import get_namespace_and_device, move_to
 
+
+def _sklearn_maps_friedman_mse() -> bool:
+    """Check whether sklearn forests map ``criterion="friedman_mse"``.
+
+    Returns
+    -------
+    bool
+        True if the installed sklearn accepts the deprecated value and maps
+        it to ``"squared_error"``.
+    """
+    if not sklearn_check_version("1.9"):
+        return False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        est = _sklearn_RandomForestRegressor(criterion="friedman_mse")
+    return est.criterion == "squared_error"
+
+
+_SKLEARN_MAPS_FRIEDMAN_MSE = _sklearn_maps_friedman_mse()
+
 __check_kwargs = {
     "dtype": None,
     "ensure_2d": False,
@@ -921,9 +941,9 @@ class ForestRegressor(BaseForest, _sklearn_ForestRegressor):
 
     @staticmethod
     def _check_criterion(criterion):
+        # Match sklearn, whose dev builds keep "friedman_mse" past its 1.11 removal date.
         if (
-            sklearn_check_version("1.9")
-            and not sklearn_check_version("1.11")
+            _SKLEARN_MAPS_FRIEDMAN_MSE
             and isinstance(criterion, str)
             and criterion == "friedman_mse"
         ):
