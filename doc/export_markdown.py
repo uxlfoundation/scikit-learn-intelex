@@ -18,7 +18,7 @@ import argparse
 import re
 import subprocess
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
@@ -126,6 +126,9 @@ def prepare_html(page: Path, pages: set[Path], root: Path) -> str:
 
     for link in body.select("a[href]"):
         link.attrs.pop("class", None)
+        # HTML viewcode anchors are positioned next to the definitions.
+        if link.find(class_="viewcode-link") is not None:
+            continue
         url = urlsplit(link["href"])
         if url.scheme or url.netloc or not url.path.endswith(".html"):
             continue
@@ -135,6 +138,24 @@ def prepare_html(page: Path, pages: set[Path], root: Path) -> str:
                 path=url.path.removesuffix(".html") + ".md"
             ).geturl()
     return body.decode_contents()
+
+
+def add_markdown_alternate(page: Path) -> None:
+    """Advertise the generated Markdown file in the HTML head.
+
+    Parameters
+    ----------
+    page : pathlib.Path
+        HTML page with a Markdown sibling.
+    """
+    html = page.read_text(encoding="utf-8")
+    href = quote(page.with_suffix(".md").name)
+    alternate = f'<link rel="alternate" type="text/markdown" href="{href}">'
+    if alternate not in html:
+        head, end_head, rest = html.partition("</head>")
+        if not end_head:
+            raise ValueError(f"{page}: missing Sphinx HTML head")
+        page.write_text(f"{head}  {alternate}\n{end_head}{rest}", encoding="utf-8")
 
 
 def main() -> None:
@@ -174,6 +195,7 @@ def main() -> None:
             if not markdown.strip():
                 markdown = f"[View this page as HTML]({page.name}).\n"
         page.with_suffix(".md").write_text(markdown, encoding="utf-8")
+        add_markdown_alternate(page)
     print(f"Exported {len(pages)} Markdown pages to {root}")
 
 

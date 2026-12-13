@@ -20,6 +20,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote
 
 from bs4 import BeautifulSoup
 
@@ -43,6 +44,12 @@ class MarkdownExportTest(unittest.TestCase):
         for page in sorted(markdown_pages):
             with self.subTest(page=page):
                 self.assertTrue((root / page).read_text(encoding="utf-8").strip())
+                html = (root / page.with_suffix(".html")).read_text(encoding="utf-8")
+                alternates = BeautifulSoup(html, "html.parser").select(
+                    'head link[rel="alternate"][type="text/markdown"]'
+                )
+                self.assertEqual(len(alternates), 1)
+                self.assertEqual(unquote(alternates[0]["href"]), page.name)
 
     def test_preserves_document_content(self) -> None:
         """Keep tab contents, table cells, anchors, links, and notebook assets."""
@@ -50,7 +57,10 @@ class MarkdownExportTest(unittest.TestCase):
             root = Path(directory)
             samples = root / "samples"
             samples.mkdir()
-            homepage = """<nav>Site navigation</nav><main role="main">
+            modules = root / "_modules"
+            modules.mkdir()
+            homepage = """<html><head><title>Quick start</title></head><body>
+            <nav>Site navigation</nav><main role="main">
             <section id="quick-start"><h1>Quick start</h1>
             <div role="tablist">
               <button role="tab" aria-controls="pip">From PyPI</button>
@@ -63,13 +73,23 @@ class MarkdownExportTest(unittest.TestCase):
               <tr><td>Prediction</td><td><p>395.8x</p><pre>model.predict(X)</pre></td></tr></table>
             </details>
             <a class="reference internal" href="samples/example.html?run=1#example">Example</a>
-            </section></main>"""
+            <a href="_modules/example.html#predict"><span class="viewcode-link">[source]</span></a>
+            </section></main></body></html>"""
             (root / "index.html").write_text(homepage, encoding="utf-8")
             (samples / "example.html").write_text(
-                """<main role="main"><h1 id="example">Example</h1>
+                """<html><head><title>Example</title></head><body>
+                <main role="main"><h1 id="example">Example</h1>
                 <img src="../_images/plot.png" alt="Four separated clusters">
                 <div class="highlight-ipython3"><pre><span>print(</span>42)</pre></div>
-                <a href="../index.html#quick-start">Quick start</a></main>""",
+                <a href="../index.html#quick-start">Quick start</a></main></body></html>""",
+                encoding="utf-8",
+            )
+            (modules / "example.html").write_text(
+                """<html><head><title>Example source</title></head><body>
+                <main role="main"><pre><div class="viewcode-block" id="predict"><a
+                class="viewcode-back" href="../index.html#quick-start">[docs]</a>def predict():
+    return 42
+</div></pre></main></body></html>""",
                 encoding="utf-8",
             )
             subprocess.run(
@@ -98,6 +118,9 @@ class MarkdownExportTest(unittest.TestCase):
                     self.assertIsNotNone(document.select_one('[id="quick-start"]'))
                     self.assertIsNotNone(
                         document.select_one('a[href="samples/example.md?run=1#example"]')
+                    )
+                    self.assertIsNotNone(
+                        document.select_one('a[href="_modules/example.html#predict"]')
                     )
                     self.assertIn(
                         "395.8x model.predict(X)",
