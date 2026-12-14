@@ -332,7 +332,7 @@ Other Tasks
    * - :obj:`sklearn.covariance.EmpiricalCovariance`
      - All parameters are supported
      - Only dense data is supported
-     - No limitations.
+     -
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - All parameters are supported
      - Only dense data is supported.
@@ -641,7 +641,7 @@ Other Tasks
    * - :obj:`sklearn.covariance.EmpiricalCovariance`
      - All parameters are supported
      - Only dense data is supported
-     - No limitations.
+     -
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - All parameters are supported
      - Only dense data is supported.
@@ -880,7 +880,7 @@ Other Tasks
    * - :obj:`sklearn.covariance.EmpiricalCovariance`
      - All parameters are supported
      - Only dense data is supported
-     - No limitations.
+     -
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - All parameters are supported
      - Only dense data is supported.
