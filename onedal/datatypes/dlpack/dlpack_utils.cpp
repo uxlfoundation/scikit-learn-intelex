@@ -65,7 +65,8 @@ dal::data_layout get_dlpack_layout(const DLTensor& tensor) {
     // if NULL then row major contiguous (see dlpack.h)
     // if 1 column array, also row major
     // if strides of rows = c_count elements, and columns = 1, also row major
-    if (strides == NULL || c_count == 1 || (strides[0] == c_count && strides[1] == 1)) {
+    if (strides == NULL || c_count == 1 || (strides[0] == c_count && strides[1] == 1) ||
+        (strides[1] == 1 && r_count == 1)) {
         return dal::data_layout::row_major;
     }
     else if (strides[0] == 1 && strides[1] == r_count) {
@@ -101,6 +102,9 @@ py::object regenerate_layout(const py::object& obj) {
     else if (py::hasattr(obj, "__array_namespace__")) {
         const auto space = obj.attr("__array_namespace__")();
         copy = space.attr("asarray")(obj, "copy"_a = true);
+    }
+    else if (py::hasattr(obj, "__torch_dispatch__")) {
+        copy = obj.attr("contiguous")();
     }
     else {
         throw std::runtime_error("Wrong strides");
