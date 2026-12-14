@@ -15,14 +15,10 @@
 #===============================================================================
 
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# Only non-default settings, plus a few defaults the review workflow relies on.
+# Only non-default settings.
 # Reference: https://docs.coderabbit.ai/reference/configuration
 
-inheritance: false
-
 reviews:
-  profile: chill
-
   # Keep the PR description author-owned; pr-checklist.yml reads it
   high_level_summary_in_walkthrough: true
   sequence_diagrams: false
@@ -35,9 +31,6 @@ reviews:
     - "!**/*.csv"
 
   auto_review:
-    # Re-review on each push
-    auto_incremental_review: true
-    drafts: false
     ignore_usernames:
       - "renovate[bot]"
       - "dependabot[bot]"
@@ -71,14 +64,10 @@ reviews:
       enabled: false
 
 chat:
-  # Reply in review threads without an explicit @coderabbitai mention
-  auto_reply: true
   art: false
 
 knowledge_base:
-  # Reads AGENTS.md, CLAUDE.md and Copilot instruction files (default)
-  code_guidelines:
-    enabled: true
+  # code_guidelines is on by default and reads AGENTS.md
   linked_repositories:
     - repository: "uxlfoundation/oneDAL"
       instructions: >-
