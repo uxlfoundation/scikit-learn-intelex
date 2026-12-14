@@ -17,6 +17,7 @@
 from abc import ABC, abstractmethod
 from math import sqrt
 
+import numpy as np
 from scipy import sparse as sp
 
 from daal4py.sklearn._utils import is_sparse
@@ -109,21 +110,33 @@ class BaseSVM(ABC):
         result = self.train(params, *data_t)
 
         if self._sparse:
+            # Note: the coefficients from oneDAL come as dense, but
+            # scikit-learn stores them as sparse, hence the conversion
             self.dual_coef_ = _csr_array(from_table(result.coeffs).T)
-            self.support_vectors_ = _csr_array(from_table(result.support_vectors))
+            if result.support_vectors.shape[0]:
+                self.support_vectors_ = _csr_array(
+                    from_table(result.support_vectors),
+                    shape=(
+                        result.support_vectors.shape[0],
+                        result.support_vectors.shape[1],
+                    ),
+                )
+            else:
+                # In this case, oneDAL might either error out or output a
+                # matrix with shape (0,0). If this changes in the future
+                # once empty support vectors are handled better, this
+                # condition can be removed
+                self.support_vectors_ = _csr_array(np.empty((0, X.shape[1])))
         else:
             self.dual_coef_ = from_table(result.coeffs, like=X).T
             self.support_vectors_ = from_table(result.support_vectors, like=X)
 
-        self.intercept_ = from_table(result.biases, like=X)
+        bias = from_table(result.biases, like=X)
+        # use indexing tricks to also handle 2-d empty array-like objects
+        self.intercept_ = bias[:, 0] if bias.shape[0] else bias[bias != bias]
 
-        if len(self.intercept_.shape) > 1:
-            self.intercept_ = self.intercept_[:, 0]
-
-        self.support_ = from_table(result.support_indices, like=X)
-
-        if len(self.support_.shape) > 1:
-            self.support_ = self.support_[:, 0]
+        support = from_table(result.support_indices, like=X)
+        self.support_ = support[:, 0] if support.shape[0] else support[support != support]
 
         if hasattr(result, "iteration_counts") and result.iteration_counts.shape[0]:
             self.n_iter_ = from_table(result.iteration_counts, like=X)

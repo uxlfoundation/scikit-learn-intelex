@@ -279,16 +279,47 @@ py::capsule construct_dlpack(const dal::table& input,
                              py::object max_version,
                              py::object dl_device,
                              py::object copyobj) {
+    // empty tables (e.g. from to_table(None)) are exported as zero-size int32
+    // tensors, matching the numpy conversion's dtype. A 1 element array backs
+    // the tensor so the data pointer is non-null, as numpy does for empty arrays.
+    const bool has_data = input.has_data();
+
     // check table type and expose oneDAL array
-    if (input.get_kind() != dal::homogen_table::kind())
+    if (has_data && input.get_kind() != dal::homogen_table::kind())
         throw py::type_error("Unsupported table type for dlpack conversion");
 
     bool copy = !copyobj.is(py::bool_(false));
 
     py::capsule capsule;
 
-    auto homogen_input = reinterpret_cast<const dal::homogen_table&>(input);
-    dal::array<byte_t> array = dal::detail::get_original_data(homogen_input);
+    dal::array<byte_t> array;
+    std::int64_t row_count = 0;
+    std::int64_t column_count = 0;
+    dal::data_type dtype = dal::data_type::int32;
+    dal::data_layout layout = dal::data_layout::row_major;
+
+    if (has_data) {
+        auto homogen_input = reinterpret_cast<const dal::homogen_table&>(input);
+        array = dal::detail::get_original_data(homogen_input);
+        row_count = homogen_input.get_row_count();
+        column_count = homogen_input.get_column_count();
+        dtype = homogen_input.get_metadata().get_data_type(0);
+        layout = homogen_input.get_data_layout();
+    }
+    else {
+        // there is no data to transfer, so allocate the placeholder on the
+        // requested SYCL device rather than failing in move_dlpack_data.
+#ifdef ONEDAL_DATA_PARALLEL
+        if (!dl_device.is_none() &&
+            dl_device.cast<py::tuple>()[0].cast<std::int32_t>() == kDLOneAPI) {
+            auto queue =
+                get_queue_by_device_id(dl_device.cast<py::tuple>()[1].cast<std::uint32_t>());
+            array = dal::array<byte_t>::zeros(queue, 1, sycl::usm::alloc::device);
+        }
+        else
+#endif // ONEDAL_DATA_PARALLEL
+            array = dal::array<byte_t>::zeros(1);
+    }
 
     // verify or move to requested device
     if (!dl_device.is_none()) {
@@ -302,25 +333,23 @@ py::capsule construct_dlpack(const dal::table& input,
     if (max_version.is_none() ||
         max_version.cast<py::tuple>()[0].cast<int>() < DLPACK_MAJOR_VERSION) {
         // not a versioned tensor, in a state of deprecation by dlmc
-        DLManagedTensor* dlm =
-            construct_dlpack_tensor<DLManagedTensor>(array,
-                                                     homogen_input.get_row_count(),
-                                                     homogen_input.get_column_count(),
-                                                     homogen_input.get_metadata().get_data_type(0),
-                                                     homogen_input.get_data_layout(),
-                                                     copy);
-
+        DLManagedTensor* dlm = construct_dlpack_tensor<DLManagedTensor>(array,
+                                                                        row_count,
+                                                                        column_count,
+                                                                        dtype,
+                                                                        layout,
+                                                                        copy);
         // create capsule
         capsule = py::capsule(static_cast<void*>(dlm), "dltensor", free_capsule);
     }
     else {
-        DLManagedTensorVersioned* dlmv = construct_dlpack_tensor<DLManagedTensorVersioned>(
-            array,
-            homogen_input.get_row_count(),
-            homogen_input.get_column_count(),
-            homogen_input.get_metadata().get_data_type(0),
-            homogen_input.get_data_layout(),
-            copy);
+        DLManagedTensorVersioned* dlmv =
+            construct_dlpack_tensor<DLManagedTensorVersioned>(array,
+                                                              row_count,
+                                                              column_count,
+                                                              dtype,
+                                                              layout,
+                                                              copy);
 
         dlmv->version.major = DLPACK_MAJOR_VERSION;
         dlmv->version.minor = DLPACK_MINOR_VERSION;

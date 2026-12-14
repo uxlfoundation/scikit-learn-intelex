@@ -131,6 +131,7 @@ def logistic_regression_path_d4p(
     y,
     classes=None,
     pos_class=None,
+    alphas=None,
     Cs=10,
     fit_intercept=True,
     max_iter=100,
@@ -160,10 +161,20 @@ def logistic_regression_path_d4p(
     # remains as it was before the early offload conditions, so some sections might have
     # become unreachable.
 
-    if isinstance(Cs, numbers.Integral):
-        Cs = np.logspace(-4, 4, Cs)
+    # sklearn>=1.10 parametrizes the path by 'alphas' unless 'Cs' is given explicitly
+    use_alpha = Cs is None
+    if use_alpha:
+        if isinstance(alphas, numbers.Integral):
+            alphas = np.logspace(4, -4, alphas)
+        reg_strengths = alphas
+    else:
+        if isinstance(Cs, numbers.Integral):
+            Cs = np.logspace(-4, 4, Cs)
+        reg_strengths = [1.0 / C for C in Cs]
 
-    solver = _check_solver(solver, penalty, dual)
+    # sklearn>=1.10 resolves and validates the solver in 'fit' before calling the path
+    if not sklearn_check_version("1.10"):
+        solver = _check_solver(solver, penalty, dual)
 
     # Preprocessing.
     if check_input:
@@ -340,8 +351,8 @@ def logistic_regression_path_d4p(
             hess = _daal4py_grad_hess_
 
     coefs = list()
-    n_iter = np.zeros(len(Cs), dtype=np.int32)
-    for i, C in enumerate(Cs):
+    n_iter = np.zeros(len(reg_strengths), dtype=np.int32)
+    for i, reg_strength in enumerate(reg_strengths):
         if solver == "lbfgs":
             extra_args = daal_extra_args_func(
                 classes.size,
@@ -349,7 +360,7 @@ def logistic_regression_path_d4p(
                 X,
                 target,
                 0.0,
-                1.0 / (2 * C * C_daal_multiplier * sw_sum),
+                reg_strength / (2 * C_daal_multiplier * sw_sum),
                 fit_intercept,
                 value=True,
                 gradient=True,
@@ -393,7 +404,7 @@ def logistic_regression_path_d4p(
         elif solver == "newton-cg":
 
             def make_ncg_funcs(f, value=False, gradient=False, hessian=False):
-                daal_penaltyL2 = 1.0 / (2 * C * C_daal_multiplier * sw_sum)
+                daal_penaltyL2 = reg_strength / (2 * C_daal_multiplier * sw_sum)
                 _obj_, X_, y_, n_samples = daal_extra_args_func(
                     classes.size,
                     w0,
@@ -450,10 +461,15 @@ def logistic_regression_path_d4p(
         for i, ci in enumerate(coefs):
             coefs[i] = np.delete(ci, 0, axis=-1)
 
-    return np.array(coefs), np.array(Cs), n_iter
+    coefs = np.array(coefs)
+    if not sklearn_check_version("1.10"):
+        return coefs, np.array(Cs), n_iter
+    if use_alpha:
+        return coefs, np.asarray(alphas, dtype=X.dtype), None, n_iter
+    return coefs, None, np.asarray(Cs, dtype=X.dtype), n_iter
 
 
-def daal4py_fit(self, X, y, sample_weight=None):
+def daal4py_fit(self, X, y, sample_weight=None, **params):
     which, what = logistic_module, "_logistic_regression_path"
     # Note: as of scikit-learn1.8, 'n_jobs' is deprecated for logistic regression
     # and throws a warning. Their functions still have 'n_threads' as a parameter,
@@ -476,7 +492,7 @@ def daal4py_fit(self, X, y, sample_weight=None):
     replacer = logistic_regression_path
     try:
         setattr(which, what, replacer)
-        clf = LogisticRegression_original.fit(self, X, y, sample_weight)
+        clf = LogisticRegression_original.fit(self, X, y, sample_weight, **params)
     finally:
         setattr(which, what, lr_path_original)
         if sklearn_check_version("1.8"):
@@ -603,7 +619,109 @@ def daal4py_predict(self, X, resultsToEvaluate):
         return LogisticRegression_original.predict_log_proba(self, X)
 
 
-if sklearn_check_version("1.9"):
+if sklearn_check_version("1.10"):
+
+    def logistic_regression_path(
+        X,
+        y,
+        *,
+        classes,
+        alphas=10,
+        Cs=None,
+        fit_intercept=True,
+        max_iter=100,
+        tol=1e-4,
+        verbose=0,
+        solver="lbfgs",
+        coef=None,
+        dual=False,
+        intercept_scaling=1.0,
+        random_state=None,
+        check_input=True,
+        sample_weight=None,
+        l1_ratio=0.0,
+        n_threads=1,
+        callback_ctx=None,
+        callback_params=None,
+        estimator=None,
+    ):
+        return logistic_regression_path_dispatcher(
+            "sklearn.linear_model.LogisticRegression.fit",
+            X,
+            y,
+            classes=classes,
+            pos_class=None,
+            alphas=alphas,
+            Cs=Cs,
+            fit_intercept=fit_intercept,
+            max_iter=max_iter,
+            tol=tol,
+            verbose=verbose,
+            solver=solver,
+            coef=coef,
+            dual=dual,
+            intercept_scaling=intercept_scaling,
+            random_state=random_state,
+            check_input=check_input,
+            sample_weight=sample_weight,
+            l1_ratio=l1_ratio,
+            n_threads=n_threads,
+            callback_ctx=callback_ctx,
+            callback_params=callback_params,
+            estimator=estimator,
+        )
+
+    def logistic_regression_path_cv(
+        X,
+        y,
+        *,
+        classes,
+        alphas=10,
+        Cs=None,
+        fit_intercept=True,
+        max_iter=100,
+        tol=1e-4,
+        verbose=0,
+        solver="lbfgs",
+        coef=None,
+        dual=False,
+        intercept_scaling=1.0,
+        random_state=None,
+        check_input=True,
+        sample_weight=None,
+        l1_ratio=0.0,
+        n_threads=1,
+        callback_ctx=None,
+        callback_params=None,
+        estimator=None,
+    ):
+        return logistic_regression_path_dispatcher(
+            "sklearn.linear_model.LogisticRegressionCV.fit",
+            X,
+            y,
+            classes=classes,
+            pos_class=None,
+            alphas=alphas,
+            Cs=Cs,
+            fit_intercept=fit_intercept,
+            max_iter=max_iter,
+            tol=tol,
+            verbose=verbose,
+            solver=solver,
+            coef=coef,
+            dual=dual,
+            intercept_scaling=intercept_scaling,
+            random_state=random_state,
+            check_input=check_input,
+            sample_weight=sample_weight,
+            l1_ratio=l1_ratio,
+            n_threads=n_threads,
+            callback_ctx=callback_ctx,
+            callback_params=callback_params,
+            estimator=estimator,
+        )
+
+elif sklearn_check_version("1.9"):
 
     def logistic_regression_path(
         X,
@@ -910,6 +1028,7 @@ def logistic_regression_path_dispatcher(
     y,
     classes=None,
     pos_class=None,
+    alphas=None,
     Cs=10,
     fit_intercept=True,
     max_iter=100,
@@ -928,6 +1047,9 @@ def logistic_regression_path_dispatcher(
     sample_weight=None,
     l1_ratio=None,
     n_threads=1,
+    callback_ctx=None,
+    callback_params=None,
+    estimator=None,
 ):
 
     _patching_status = PatchingConditionsChain(patching_log_class_name)
@@ -948,7 +1070,8 @@ def logistic_regression_path_dispatcher(
             (sample_weight is None, "Sample weights are not supported."),
             (class_weight is None, "Class weights are not supported."),
             (
-                penalty
+                sklearn_check_version("1.10")
+                or penalty
                 in (["l2", "deprecated"] if sklearn_check_version("1.8") else ["l2"]),
                 "Penalties other than l2 are not supported.",
             ),
@@ -959,6 +1082,10 @@ def logistic_regression_path_dispatcher(
             ),
             (not dual, "Dual problem formulation is not supported."),
             (max_squared_sum is None, "'max_squared_sum' is not supported."),
+            (
+                callback_ctx is None or not hasattr(estimator, "_skl_callbacks"),
+                "Callbacks are not supported.",
+            ),
         ]
     )
     if not _dal_ready:
@@ -969,6 +1096,7 @@ def logistic_regression_path_dispatcher(
                 X,
                 y,
                 classes=classes,
+                alphas=alphas,
                 Cs=Cs,
                 fit_intercept=fit_intercept,
                 max_iter=max_iter,
@@ -977,14 +1105,15 @@ def logistic_regression_path_dispatcher(
                 solver=solver,
                 coef=coef,
                 dual=dual,
-                penalty=penalty,
                 intercept_scaling=intercept_scaling,
                 random_state=random_state,
                 check_input=check_input,
-                max_squared_sum=max_squared_sum,
                 sample_weight=sample_weight,
                 l1_ratio=l1_ratio,
                 n_threads=n_threads,
+                callback_ctx=callback_ctx,
+                callback_params=callback_params,
+                estimator=estimator,
             )
         elif sklearn_check_version("1.8"):
             return lr_path_original(
@@ -1039,6 +1168,7 @@ def logistic_regression_path_dispatcher(
         y,
         classes=classes,
         pos_class=pos_class,
+        alphas=alphas,
         Cs=Cs,
         fit_intercept=fit_intercept,
         max_iter=max_iter,
