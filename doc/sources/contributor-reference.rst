@@ -183,7 +183,9 @@ For development purposes, it's helpful to build the docs locally to inspect them
 Requirements
 ************
 
-Install Pandoc and the Sphinx dependencies in `requirements-doc.txt <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/requirements-doc.txt>`__. Run the following command from the repository root to install the Python dependencies.
+`Install the Pandoc executable <https://pandoc.org/installing.html>`__ and verify
+that ``pandoc --version`` works. From the repository root, install the Sphinx
+dependencies in `requirements-doc.txt <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/requirements-doc.txt>`__.
 
 .. code-block:: bash
 
