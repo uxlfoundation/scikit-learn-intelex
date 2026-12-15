@@ -79,18 +79,6 @@ desired, and should be transferred to a |dpnp_array| before being passed to the 
     For classification problems (e.g. :obj:`~sklearn.linear_model.LogisticRegression`), each rank must have instances of every class,
     as they will encode the 'y' variable independently with no coordination.
 
-Note that SPMD estimators allow an additional argument ``queue`` in their ``.fit`` / ``.predict`` methods, which accept :obj:`dpctl.SyclQueue` objects. For example, while the signature for :obj:`sklearn.linear_model.LinearRegression.predict` would be
-
-.. code-block:: python
-
-    def predict(self, X): ...
-
-The signature for the corresponding predict method in ``sklearnex.spmd.linear_model.LinearRegression.predict`` is:
-
-.. code-block:: python
-
-    def predict(self, X, queue=None): ...
-
 Examples of SPMD usage can be found in the GitHub repository for the |sklearnex| under `examples/sklearnex <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/examples/sklearnex>`__.
 
 To run on SPMD mode, first create a python file using SPMD estimators from ``sklearnex.spmd``, such as `linear_regression_spmd.py <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/examples/sklearnex/linear_regression_spmd.py>`__.
