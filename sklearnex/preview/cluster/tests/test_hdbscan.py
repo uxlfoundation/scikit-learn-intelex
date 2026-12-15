@@ -30,7 +30,6 @@ from daal4py.sklearn._utils import (
 from onedal.tests.utils._dataframes_support import (
     _as_numpy,
     _convert_to_dataframe,
-    array_api_frameworks,
     dpnp_available,
     dpnp_to_strict_working,
     get_dataframes_and_queues,
@@ -38,7 +37,6 @@ from onedal.tests.utils._dataframes_support import (
     torch_xpu_available,
 )
 from onedal.tests.utils._device_selection import is_sycl_device_available
-from sklearnex import config_context
 
 if sklearn_check_version("1.9"):
     from sklearn.utils._array_api import (
@@ -217,6 +215,10 @@ def test_hdbscan_probabilities(dataframe, queue, dtype):
         assert_allclose(probabilities[labels == label].max(), 1.0)
 
 
+@pytest.mark.skipif(
+    not sklearn_check_version("1.9"),
+    reason="array API support of HDBSCAN needs scikit-learn 1.9",
+)
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
 @pytest.mark.parametrize(
     "metric",
@@ -226,7 +228,7 @@ def test_hdbscan_probabilities(dataframe, queue, dtype):
         pytest.param("braycurtis", marks=pytest.mark.allow_sklearn_fallback),
     ],
 )
-def test_hdbscan_dbscan_clustering(dataframe, queue, metric):
+def test_hdbscan_dbscan_clustering(dataframe, queue, metric, with_array_api):
     """The dendrogram is cut as scikit-learn cuts it, fitted by oneDAL or not.
 
     This is the point of exporting it: the DBSCAN clustering at a given epsilon
@@ -237,12 +239,10 @@ def test_hdbscan_dbscan_clustering(dataframe, queue, metric):
     # below every merge, between the groups and above every merge, in both metrics
     cut_distances = (1e-6, 0.5, 1000.0)
 
-    # the fixture that enables array API for these inputs skips the fallbacks
-    with config_context(array_api_dispatch=dataframe in array_api_frameworks):
-        expected, result = _fit_both(
-            X_df, X, min_cluster_size=_MIN_CLUSTER_SIZE, metric=metric
-        )
-        cuts = [result.dbscan_clustering(distance) for distance in cut_distances]
+    expected, result = _fit_both(
+        X_df, X, min_cluster_size=_MIN_CLUSTER_SIZE, metric=metric
+    )
+    cuts = [result.dbscan_clustering(distance) for distance in cut_distances]
 
     for distance, cut in zip(cut_distances, cuts):
         # scikit-learn computes the cut, so it comes back as NumPy for any input
