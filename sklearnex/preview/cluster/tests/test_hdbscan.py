@@ -114,6 +114,9 @@ def _assert_same_partition(expected, result):
     assert len(pairs) == len(set(expected.tolist())) == len(set(result.tolist()))
 
 
+# 'probabilities_' against scikit-learn's, which computes them in float64
+_ATOL_PROBABILITIES = {np.float32: 1e-5, np.float64: 1e-8}
+
 # Tied merges are not necessarily taken in scikit-learn's order, which can move a
 # few samples between a cluster and the noise on data without clear groups.
 _MIN_ARI = 0.9
@@ -141,12 +144,10 @@ def test_sklearnex_import_hdbscan(dataframe, queue, dtype):
     assert result._min_samples == expected._min_samples
     assert result._metric_params == expected._metric_params
 
-    # oneDAL computes in the dtype of the data, scikit-learn always in float64,
-    # and the strengths are ratios of the small distances within the groups
     assert_allclose(
         _as_numpy(result.probabilities_),
         expected.probabilities_,
-        atol=1e-5 if dtype == np.float64 else 0.1,
+        atol=_ATOL_PROBABILITIES[dtype],
     )
 
 
@@ -272,12 +273,13 @@ def test_hdbscan_non_finite_matches_sklearn(
     probabilities = _as_numpy(result.probabilities_)
     assert probabilities.dtype == dtype
     assert_array_equal(np.isnan(probabilities), np.isnan(expected.probabilities_))
-    # oneDAL computes in the dtype of the data, scikit-learn always in float64,
-    # and the strengths are ratios of the small distances within the groups
+    # oneDAL's float32 brute force expands the squared distance into norms and a dot
+    # product, which loses digits on small distances far from the origin
+    imprecise = algorithm == "brute" and dtype == np.float32
     assert_allclose(
         probabilities,
         expected.probabilities_,
-        atol=1e-5 if dtype == np.float64 else 0.1,
+        atol=0.1 if imprecise else _ATOL_PROBABILITIES[dtype],
     )
 
     tree = result._single_linkage_tree_
