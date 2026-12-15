@@ -114,7 +114,8 @@ outputs:
         - xgboost
         - lightgbm
         - shap
-        - catboost  # [py<315]
+        # win-64 catboost <1.2.8 is numpy-1 only, and 1.2.5 omits its numpy <2 bound
+        - catboost >=1.2.8  # [py<315]
         - treelite
         - array-api-compat
         - array-api-strict
