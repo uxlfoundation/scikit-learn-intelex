@@ -237,7 +237,9 @@ def test_hdbscan_sparse_falls_back():
     assert_groups_found(hdbscan.labels_)
 
 
-def _non_finite_data(dtype=np.float64):
+@pytest.fixture
+def non_finite_data(dtype):
+    """The grouped data in the 'dtype' of the test, with NaN and inf in five samples."""
     X = _grouped_data(dtype)
     X[3, 0] = np.nan
     X[17, 1] = np.inf
@@ -251,9 +253,11 @@ def _non_finite_data(dtype=np.float64):
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
 @pytest.mark.parametrize("algorithm", ["auto", "brute", "kd_tree"])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_hdbscan_non_finite_matches_sklearn(dataframe, queue, algorithm, dtype):
+def test_hdbscan_non_finite_matches_sklearn(
+    dataframe, queue, algorithm, dtype, non_finite_data
+):
     """The samples with NaN or inf are labelled as scikit-learn labels them."""
-    X = _non_finite_data(dtype)
+    X = non_finite_data
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     expected, result = _fit_both(
         X_df, X, min_cluster_size=_MIN_CLUSTER_SIZE, algorithm=algorithm
