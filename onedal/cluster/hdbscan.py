@@ -55,8 +55,6 @@ if onedal_check_version(2026, 3, 0):
         def compute(self, params, data_table): ...
 
         def _get_onedal_params(self, data):
-            # both are cheap by-products of the labels, and the dendrogram is what
-            # lets 'dbscan_clustering' re-cut the hierarchy
             result_options = "responses|probabilities|single_linkage_tree"
             if self.store_centers in ("centroid", "both"):
                 result_options += "|cluster_centers"

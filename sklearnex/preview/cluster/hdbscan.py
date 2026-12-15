@@ -24,10 +24,7 @@ from sklearn.cluster._hdbscan.hdbscan import (
     _OUTLIER_ENCODING,
     remap_single_linkage_tree,
 )
-from sklearn.utils._array_api import (
-    _max_precision_float_dtype,
-    get_namespace_and_device,
-)
+from sklearn.utils._array_api import get_namespace_and_device
 from sklearn.utils.validation import check_array
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
@@ -146,7 +143,7 @@ def _onedal_metric(metric, metric_params, algorithm):
     return "minkowski", float(p)
 
 
-def _non_finite_rows(X, xp, device):
+def _non_finite_rows(X, xp):
     """Classify the samples the way scikit-learn's 'HDBSCAN.fit' does.
 
     Parameters
@@ -155,8 +152,6 @@ def _non_finite_rows(X, xp, device):
         The data, in any namespace.
     xp : module
         The namespace of 'X'.
-    device : device or None
-        The device of 'X', as 'get_namespace_and_device' returns it.
 
     Returns
     -------
@@ -169,13 +164,7 @@ def _non_finite_rows(X, xp, device):
         return None
     except ValueError:
         pass
-    # scikit-learn sums the rows of a float64 copy
-    if isinstance(X, np.ndarray):
-        reduced = np.sum(X, axis=1, dtype=np.float64)
-    else:
-        dtype = _max_precision_float_dtype(xp, device)
-        reduced = _transfer_to_host(xp.sum(X, axis=1, dtype=dtype))[1][0]
-    reduced = np.asarray(reduced)
+    reduced = np.asarray(_transfer_to_host(xp.sum(X, axis=1))[1][0])
     return (
         np.isfinite(reduced).nonzero()[0],
         np.isinf(reduced).nonzero()[0],
@@ -232,7 +221,7 @@ if daal_check_version((2026, "P", 300)):
 
             # as in scikit-learn, the samples with non-finite values are left out of
             # the clustering and labelled after it
-            non_finite = _non_finite_rows(X, xp, device)
+            non_finite = _non_finite_rows(X, xp)
             if non_finite is not None:
                 finite, infinite, missing = non_finite
                 X = xp.take(X, _move_indices(finite, xp, device), axis=0)
@@ -357,9 +346,9 @@ if daal_check_version((2026, "P", 300)):
 
             # only for the checks below, '_onedal_fit' validates the data
             try:
-                xp, _, device = get_namespace_and_device(X)
+                xp, _, _ = get_namespace_and_device(X)
                 X = check_array(X, dtype="numeric", ensure_all_finite=False)
-                non_finite = _non_finite_rows(X, xp, device)
+                non_finite = _non_finite_rows(X, xp)
             except (TypeError, ValueError):
                 patching_status.and_conditions(
                     [(False, "X does not pass the validation of scikit-learn.")]
