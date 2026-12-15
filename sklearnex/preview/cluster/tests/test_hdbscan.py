@@ -139,6 +139,10 @@ def _assert_same_partition(expected, result):
 # 'probabilities_' against scikit-learn's, which computes them in float64
 _ATOL_PROBABILITIES = {np.float32: 1e-5, np.float64: 1e-8}
 
+# Before 2026.4 oneDAL's brute force left the squared Euclidean distances as norms
+# minus a dot product, which loses digits on small distances far from the origin.
+_BRUTE_FORCE_IS_PRECISE = daal_check_version((2026, "P", 400))
+
 # Tied merges are not necessarily taken in scikit-learn's order, which can move a
 # few samples between a cluster and the noise on data without clear groups.
 _MIN_ARI = 0.9
@@ -297,9 +301,9 @@ def test_hdbscan_non_finite_matches_sklearn(
     probabilities = _as_numpy(result.probabilities_)
     assert probabilities.dtype == dtype
     assert_array_equal(np.isnan(probabilities), np.isnan(expected.probabilities_))
-    # oneDAL's float32 brute force expands the squared distance into norms and a dot
-    # product, which loses digits on small distances far from the origin
-    imprecise = algorithm == "brute" and dtype == np.float32
+    imprecise = (
+        algorithm == "brute" and dtype == np.float32 and not _BRUTE_FORCE_IS_PRECISE
+    )
     assert_allclose(
         probabilities,
         expected.probabilities_,
@@ -371,9 +375,7 @@ def _hierarchy_data(dtype=np.float64):
 # The merge distances of two oneDAL fits computed with the same arithmetic. The
 # float64 bound leaves room for the order of the reductions.
 _RTOL = {np.float32: 5e-6, np.float64: 1e-10}
-# oneDAL's float32 brute force expands the squared Euclidean distance into norms
-# and a dot product, which loses digits on the smallest distances.
-_RTOL_BRUTE = {np.float32: 2e-3, np.float64: 1e-10}
+_RTOL_BRUTE = _RTOL if _BRUTE_FORCE_IS_PRECISE else {np.float32: 2e-3, np.float64: 1e-10}
 
 
 def _partitions(tree, cuts):
