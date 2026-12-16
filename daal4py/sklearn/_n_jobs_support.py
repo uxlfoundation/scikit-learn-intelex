@@ -53,6 +53,7 @@ threadpoolctl.register(oneDALLibController)
 
 # Note: getting controller in global scope of this module is required
 # to avoid overheads by its initialization per each function call
+# num_threads call occurs before to guarantee library load on windows
 _default_n_threads = num_threads()
 threadpool_controller = threadpoolctl.ThreadpoolController()
 
