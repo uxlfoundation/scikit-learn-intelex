@@ -97,13 +97,27 @@ jobs:
         cd doc
         ./build-doc.sh --gh-pages
 
+        # A manually selected tag may predate the exporter.
+        html_dir="_build/scikit-learn-intelex/$SHORT_DOC_VERSION"
+        if [[ ! -f "$html_dir/index.md" ]]; then
+          markdown_dir=$(mktemp -d "$RUNNER_TEMP/markdown-docs.XXXXXXXX")
+          cp -a "$html_dir/." "$markdown_dir/"
+          if git show "$GITHUB_SHA:doc/export_markdown.py" > "$RUNNER_TEMP/export_markdown.py" &&
+             python "$RUNNER_TEMP/export_markdown.py" "$markdown_dir"; then
+            rsync -a "$markdown_dir/" "$html_dir/"
+          else
+            echo "::warning::Markdown export failed for $DOC_VERSION. Publishing HTML only."
+          fi
+          rm -rf "$markdown_dir"
+        fi
+
     - name: Setup Pages
       uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
     - name: Prepare Documentation for Deployment
       run: |
-        chmod +x .github/scripts/doc_release.sh
-        ./.github/scripts/doc_release.sh
+        git show "$GITHUB_SHA:.github/scripts/doc_release.sh" > "$RUNNER_TEMP/doc_release.sh"
+        bash "$RUNNER_TEMP/doc_release.sh"
 
     - name: Upload artifact for GitHub Pages
       uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
