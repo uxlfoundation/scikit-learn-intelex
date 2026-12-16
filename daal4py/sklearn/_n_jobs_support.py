@@ -39,7 +39,7 @@ class oneDALLibController(threadpoolctl.LibController):
     user_api = "onedal"
     internal_api = "onedal"
 
-    filename_prefixes = ("libonedal_thread", "libonedal")
+    filename_prefixes = ("libonedal_thread", "onedal_thread")
 
     def get_num_threads(self):
         return num_threads()
@@ -50,21 +50,13 @@ class oneDALLibController(threadpoolctl.LibController):
     def get_version(self):
         return _get__daal_link_version__()
 
-
+# may or may not be in sklearn's threadpoolctl depending on load order
 threadpoolctl.register(oneDALLibController)
 
 # Note: getting controller in global scope of this module is required
 # to avoid overheads by its initialization per each function call
+_default_n_threads = num_threads()
 threadpool_controller = threadpoolctl.ThreadpoolController()
-
-
-def get_suggested_n_threads(n_cpus):
-    """
-    Function to get `n_threads` limit
-    if `n_jobs` is set in upper parallelization context.
-    Usually, limit is equal to `n_logical_cpus` // `n_jobs`.
-    Returns None if limit is not set.
-    """
 
 def _run_with_n_jobs(method):
     """
@@ -112,7 +104,8 @@ def _run_with_n_jobs(method):
         elif _openmp_parallelism_enabled() and (
             n_omp := _openmp_effective_n_threads(only_physical_cores=False)
         ) != cpu_count():
-            # joblib limits workers only through env vars like OMP_NUM_THREADS, which TBB ignores; follow OpenMP's limit.
+            # joblib limits workers only through env vars like OMP_NUM_THREADS
+            # TBB is independent therefore for ease of use, follow sklearn's OpenMP limit.
             n_jobs = n_omp
         else:
             return method(self, *args, **kwargs)
