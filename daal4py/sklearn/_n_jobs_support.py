@@ -24,12 +24,15 @@ from warnings import warn
 
 import threadpoolctl
 from joblib import cpu_count
+from sklearn.utils._openmp_helpers import (
+      _openmp_effective_n_threads,
+      _openmp_parallelism_enabled,
+  )
 from sklearn.utils._param_validation import validate_parameter_constraints
 
 from daal4py import _get__daal_link_version__, daalinit, num_threads
 
 from ._utils import sklearn_check_version
-
 
 
 class oneDALLibController(threadpoolctl.LibController):
@@ -106,6 +109,11 @@ def _run_with_n_jobs(method):
         elif self.n_jobs == 0:
             # This is a small variation on joblib's equivalent error
             raise ValueError("n_jobs == 0 has no meaning")
+        elif _openmp_parallelism_enabled() and (
+            n_omp := _openmp_effective_n_threads(only_physical_cores=False)
+        ) != cpu_count():
+            # joblib limits workers only through env vars like OMP_NUM_THREADS, which TBB ignores; follow OpenMP's limit.
+            n_jobs = n_omp
         else:
             return method(self, *args, **kwargs)
 
