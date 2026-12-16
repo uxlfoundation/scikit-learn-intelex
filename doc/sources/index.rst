@@ -112,7 +112,7 @@ Features:
 
 .. dropdown:: Click to show plot as table
 
-   The :doc:`overview chart <index>` shows speedups relative to original scikit-learn,
+   The plots above shows speedups relative to original scikit-learn,
    averaged across FP32 and FP64 workloads. Both plots use a logarithmic scale.
    Higher values indicate larger speedups.
 
