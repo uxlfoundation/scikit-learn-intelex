@@ -38,8 +38,7 @@ from .._utils import getFPType
 
 class GBTDAALBase(BaseEstimator, d4p.mb.GBTDAALBaseModel):
 
-    if sklearn_check_version("1.2"):
-        _parameter_constraints = {}
+    _parameter_constraints = {}
 
     def __init__(
         self,
