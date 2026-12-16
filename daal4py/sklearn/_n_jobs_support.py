@@ -25,9 +25,9 @@ from warnings import warn
 import threadpoolctl
 from joblib import cpu_count
 from sklearn.utils._openmp_helpers import (
-      _openmp_effective_n_threads,
-      _openmp_parallelism_enabled,
-  )
+    _openmp_effective_n_threads,
+    _openmp_parallelism_enabled,
+)
 from sklearn.utils._param_validation import validate_parameter_constraints
 
 from daal4py import _get__daal_link_version__, daalinit, num_threads
@@ -48,6 +48,7 @@ class oneDALLibController(threadpoolctl.LibController):
     def get_version(self):
         return _get__daal_link_version__()
 
+
 # may or may not be in sklearn's threadpoolctl depending on load order
 threadpoolctl.register(oneDALLibController)
 
@@ -56,6 +57,7 @@ num_threads()
 # Note: getting controller in global scope of this module is required
 # to avoid overheads by its initialization per each function call
 threadpool_controller = threadpoolctl.ThreadpoolController()
+
 
 def _run_with_n_jobs(method):
     """
@@ -95,9 +97,11 @@ def _run_with_n_jobs(method):
         elif self.n_jobs == 0:
             # This is a small variation on joblib's equivalent error
             raise ValueError("n_jobs == 0 has no meaning")
-        elif _openmp_parallelism_enabled() and (
-            n_omp := _openmp_effective_n_threads(only_physical_cores=False)
-        ) < num_threads():
+        elif (
+            _openmp_parallelism_enabled()
+            and (n_omp := _openmp_effective_n_threads(only_physical_cores=False))
+            < num_threads()
+        ):
             # joblib limits workers only through env vars like OMP_NUM_THREADS, which TBB ignores.
             # Follow a lower OpenMP limit, but never raise a count the user set for oneDAL.
             n_jobs = n_omp

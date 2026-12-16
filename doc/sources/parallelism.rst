@@ -83,11 +83,13 @@ throughout it; on a free-threaded build the computations do overlap.
 Besides GIL usage in the |sklearnex|, there are other considerations with concurrent
 usage in Python threads, even if running under the Python GIL:
 
-- Internally, the number of threads for calls to estimator methods from
-  the |sklearnex| is managed through global variables - thus, if multiple
-  calls to estimators with different ``n_jobs`` are performed in parallel
-  through **Python threads**, there might be threading races that override
-  one another's configuration, potentially leading to process-wide crashes.
+- The number of threads used by the |onedal| is a single process-wide setting,
+  which ``n_jobs`` and ``threadpoolctl`` limits change for the duration of a call.
+  The |onedal| serializes these changes with a lock, so they don't corrupt one another,
+  but the most recent change applies to every computation running at that moment,
+  including those started from other **Python threads** with a different ``n_jobs``.
+  Calls made outside the main thread don't apply their ``n_jobs`` and use the
+  current process-wide setting.
 - The patched classes :obj:`sklearn.linear_model.LogisticRegression` and
   :obj:`sklearn.linear_model.LogisticRegressionCV` in particular are not
   suitable for parallel calls in Python threads regardless of the ``n_jobs``
