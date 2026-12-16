@@ -116,7 +116,8 @@ jobs:
           if [[ -f "$TEMP_DOC_FOLDER/latest/$markdown" ]]; then
             sed -i "s|${prefix}${page}|${prefix}${markdown}|g" "$llms_txt"
           elif [[ ! -f "$TEMP_DOC_FOLDER/latest/$page" ]]; then
-            echo "::warning::llms.txt links to latest/$page, which this release does not contain."
+            sed -i "\|${prefix}${page}|d" "$llms_txt"
+            echo "::warning::Dropped latest/$page from llms.txt; this release does not contain it."
           fi
         done
         cp "$llms_txt" "$TEMP_DOC_FOLDER/llms.txt"
