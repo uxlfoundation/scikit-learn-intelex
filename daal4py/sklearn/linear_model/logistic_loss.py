@@ -113,10 +113,10 @@ def _daal4py_cross_entropy_loss_extra_args(
 def _daal4py_loss_and_grad(beta, objF_instance, X, y, n):
     beta_ = make2d(beta)
     res = objF_instance.compute(X, y, beta_)
-    gr = res.gradientIdx.ravel()
-    gr = gr * n  # force copy
+    gr = res.gradientIdx.ravel().copy()
+    # gr = gr * n  # force copy
     v = res.valueIdx[0, 0]
-    v *= n
+    # v *= n
     return (v, gr)
 
 
