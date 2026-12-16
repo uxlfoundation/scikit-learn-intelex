@@ -183,15 +183,15 @@ For development purposes, it's helpful to build the docs locally to inspect them
 Requirements
 ************
 
-`Install the Pandoc executable <https://pandoc.org/installing.html>`__ and verify
-that ``pandoc --version`` works. From the repository root, install the Sphinx
-dependencies in `requirements-doc.txt <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/requirements-doc.txt>`__.
+Being based off Sphinx, the scripts for building documentation require a Python environment with documentation-related packages installed. The locked requirements (and note that in many cases specific versions of the dependencies might be needed) are available in file `requirements-doc.txt <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/requirements-doc.txt>`__. They can be installed from the root of the repository as follows:
 
 .. code-block:: bash
 
     pip install -r requirements-doc.txt
 
 .. tip:: It's advised to create a separate Python environment for building the docs due to the locked requirements and version conflicts with what's used for the tests.
+
+Optionally, to generate Markdown (.md) versions of the documentation, `Pandoc <https://pandoc.org/installing.html>`__ is also needed.
 
 Instructions
 ************
@@ -200,11 +200,17 @@ With the necessary dependencies being installed, the docs can then be built loca
 
 .. code-block:: bash
 
+    ./doc/build-doc.sh --no-md
+
+Or to build also the Markdown version of the documentation (requires Pandoc):
+
+.. code-block:: bash
+
     ./doc/build-doc.sh
 
 .. note:: The script accepts additional arguments and environment variables which are used for the versioned doc pages hosted on GitHub pages. Those are not meant to be used for local development.
 
-The script copies the notebooks and writes HTML and Markdown to ``doc/_build/html``. For a quick HTML rebuild after the notebooks have been copied, use the ``Makefile``.
+The script will copy over necessary files to the docs folder and make calls to Sphinx to build the docs as HTML, and also as Markdown (.md) if not passing ``--no-md``. After that script is executed for the first time, if no new embedded notebooks / examples  from ``.py`` files have been added, the HTML docs can be built without the script using the provided ``Makefile``:
 
 .. code-block:: bash
 
