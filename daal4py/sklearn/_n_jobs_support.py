@@ -32,8 +32,6 @@ from sklearn.utils._param_validation import validate_parameter_constraints
 
 from daal4py import _get__daal_link_version__, daalinit, num_threads
 
-from ._utils import sklearn_check_version
-
 
 class oneDALLibController(threadpoolctl.LibController):
     user_api = "onedal"
@@ -103,7 +101,7 @@ def _run_with_n_jobs(method):
             raise ValueError("n_jobs == 0 has no meaning")
         elif _openmp_parallelism_enabled() and (
             n_omp := _openmp_effective_n_threads(only_physical_cores=False)
-        ) != cpu_count():
+        ) != _default_n_threads:
             # joblib limits workers only through env vars like OMP_NUM_THREADS
             # TBB is independent therefore for ease of use, follow sklearn's OpenMP limit.
             n_jobs = n_omp
