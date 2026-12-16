@@ -127,7 +127,7 @@ def _daal4py_loss_(beta, objF_instance, X, y, n, l2_unused):
         beta_ = beta_.T
     res = objF_instance.compute(X, y, beta_)
     v = res.valueIdx[0, 0]
-    v *= n
+    # v *= n
     return v
 
 
@@ -139,18 +139,20 @@ def _daal4py_grad_(beta, objF_instance, X, y, n, l2_unused):
     # Copy is needed for newton-cg to work correctly
     # Otherwise evaluation at nearby point in line search
     # overwrites gradient at the starting point
-    gr = res.gradientIdx.ravel()
-    gr = gr * n  # force copy
+    gr = res.gradientIdx.ravel().copy()
+    # gr = gr * n  # force copy
     return gr
 
 
 def _daal4py_grad_hess_(beta, objF_instance, X, y, n, l2):
     beta_ = make2d(beta)
+    # print("DAAL4PY")
+    # print(beta_[:10].reshape(-1).tolist())
     if beta_.shape[1] != 1 and beta_.shape[0] == 1:
         beta_ = beta_.T
     res = objF_instance.compute(X, y, beta_)
-    gr = res.gradientIdx.ravel()
-    gr = gr * n
+    gr = res.gradientIdx.ravel().copy()
+    # gr = gr * n
 
     if isinstance(objF_instance, daal4py.optimization_solver_logistic_loss):
         # dealing with binary logistic regression
@@ -158,17 +160,24 @@ def _daal4py_grad_hess_(beta, objF_instance, X, y, n, l2):
         pp = beta_[0, 0] + np.dot(X, beta_[1:, 0])
         y2 = -1 + 2 * y[:, 0]
         pp *= y2
-        np.exp(pp, out=pp)
+        # np.exp(pp, out=pp)
+        # pp += 1
+        # np.reciprocal(pp, out=pp)
+        # np.square(pp, out=pp)
+
+        np.exp(-pp, out=pp)
         pp += 1
         np.reciprocal(pp, out=pp)
-        np.square(pp, out=pp)
+        pp *= 1 - pp
+
+
         del y2
 
         def hessp(v):
             pp0 = pp * (v[0] + np.dot(X, v[1:]))
             res = np.empty_like(v)
-            res[0] = pp0.sum()
-            res[1:] = np.dot(pp0, X)
+            res[0] = pp0.sum() / n
+            res[1:] = np.dot(pp0, X) / n
             res[1:] += (2 * l2) * v[1:]
             return res
 
