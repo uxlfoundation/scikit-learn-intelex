@@ -51,10 +51,10 @@ class oneDALLibController(threadpoolctl.LibController):
 # may or may not be in sklearn's threadpoolctl depending on load order
 threadpoolctl.register(oneDALLibController)
 
+# Loads onedal_thread on Windows, where onedal_core loads it lazily, before the scan below.
+num_threads()
 # Note: getting controller in global scope of this module is required
 # to avoid overheads by its initialization per each function call
-# num_threads call occurs before to guarantee library load on windows
-_default_n_threads = num_threads()
 threadpool_controller = threadpoolctl.ThreadpoolController()
 
 def _run_with_n_jobs(method):
@@ -97,9 +97,9 @@ def _run_with_n_jobs(method):
             raise ValueError("n_jobs == 0 has no meaning")
         elif _openmp_parallelism_enabled() and (
             n_omp := _openmp_effective_n_threads(only_physical_cores=False)
-        ) != _default_n_threads:
-            # joblib limits workers only through env vars like OMP_NUM_THREADS
-            # TBB is independent therefore for ease of use, follow sklearn's OpenMP limit.
+        ) < num_threads():
+            # joblib limits workers only through env vars like OMP_NUM_THREADS, which TBB ignores.
+            # Follow a lower OpenMP limit, but never raise a count the user set for oneDAL.
             n_jobs = n_omp
         else:
             return method(self, *args, **kwargs)
