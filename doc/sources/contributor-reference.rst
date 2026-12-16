@@ -191,7 +191,7 @@ Being based off Sphinx, the scripts for building documentation require a Python 
 
 .. tip:: It's advised to create a separate Python environment for building the docs due to the locked requirements and version conflicts with what's used for the tests.
 
-Optionally, to generate Markdown (.md) versions of the documentation, `Pandoc <https://pandoc.org/installing.html>`__ is also needed.
+Additionally, a `Pandoc <https://pandoc.org/installing.html>`__ install will also be needed if doc-related packages are installed through ``pip`` (easiest way to install this dependency is through ``conda``).
 
 Instructions
 ************
@@ -200,17 +200,11 @@ With the necessary dependencies being installed, the docs can then be built loca
 
 .. code-block:: bash
 
-    ./doc/build-doc.sh --no-md
-
-Or to build also the Markdown version of the documentation (requires Pandoc):
-
-.. code-block:: bash
-
     ./doc/build-doc.sh
 
 .. note:: The script accepts additional arguments and environment variables which are used for the versioned doc pages hosted on GitHub pages. Those are not meant to be used for local development.
 
-The script will copy over necessary files to the docs folder and make calls to Sphinx to build the docs as HTML, and also as Markdown (.md) if not passing ``--no-md``. After that script is executed for the first time, if no new embedded notebooks / examples  from ``.py`` files have been added, the HTML docs can be built without the script using the provided ``Makefile``:
+The script will copy over necessary files to the docs folder and make calls to Sphinx to build the docs as HTML, and also as Markdown (.md) (can be omitted by passing ``--no-md``). After that script is executed for the first time, if no new embedded notebooks / examples  from ``.py`` files have been added, the HTML docs can be built without the script using the provided ``Makefile``:
 
 .. code-block:: bash
 

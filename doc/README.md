@@ -30,12 +30,12 @@ To build Extension for scikit-Learn documentation locally:
 
 2. Install the `scikit-learn-intelex` package.
 
-3. Optionally, in order to produce markdown versions of the documentation,
-   [install the Pandoc executable](https://pandoc.org/installing.html) and
-   verify that `pandoc --version` works. Install the Python dependencies from
-   the repository root.
+3. [Install the Pandoc executable](https://pandoc.org/installing.html) and
+   verify that `pandoc --version` works:
 
-		pip install -r requirements-doc.txt
+   ```shell
+   pandoc --version
+   ```
 
 4. Go to the `doc` folder:
 
