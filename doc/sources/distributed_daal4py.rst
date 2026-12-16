@@ -23,8 +23,7 @@ Introduction
 
 Module :ref:`daal4py <about_daal4py>` within the |sklearnex| offers distributed versions of
 some algorithms that can run on compute clusters managed through the
-`MPI <https://en.wikipedia.org/wiki/Message_Passing_Interface>`__ framework, optionally aided
-by |mpi4py|.
+MPI framework, optionally aided by |mpi4py|.
 
 Compared to the :ref:`SMPD mode <distributed>` in the ``sklearnex`` module which runs on multiple
 GPUs, the distributed mode of algorithms in the ``daal4py`` module runs on CPU-based nodes - i.e.
@@ -34,10 +33,14 @@ same algorithms to much larger problem sizes.
 
 .. figure:: d4p-kmeans-scale.jpg
     :align: center
+    :alt: Distributed K-Means runtime drops as nodes are added for fixed-size input. With input growing in proportion to the cluster, runtime stays roughly constant.
 
-    On a 32-node cluster (1280 cores) daal4py computed K-Means (10
-    clusters) of 1.12 TB of data in 107.4 seconds and 35.76 GB of data
-    in 4.8 seconds.
+    The benchmark measures K-Means for 10 clusters on 1 to 32 nodes, each with 40 cores
+    across two sockets and one or two MPI processes. For a fixed input of 16 million observations
+    with 300 features (35.76 GB), runtime drops from about 119 seconds in single-node
+    batch mode to 4.8 seconds at 32 nodes. With 16 million observations per node, runtime
+    stays near 107 seconds with two processes per node, reaching 107.4 seconds for 1.12 TB
+    at 32 nodes. One process per node takes about 120 to 128 seconds in the same scaling test.
 
 .. warning::
 
@@ -45,12 +48,12 @@ same algorithms to much larger problem sizes.
     the MPI runtime library managing the computations to be the same MPI backend library
     with which the |sklearnex| library was compiled, or to be ABI compatible with it.
     Distributions of the |sklearnex| in PyPI and conda-forge are both compiled with `Intel's MPI <https://www.intel.com/content/www/us/en/developer/tools/oneapi/mpi-library.html>`__
-    as MPI backend (offered as Python package ``impi_rt`` in both PyPI and conda): ::
+    as MPI backend (offered as Python package ``impi_rt`` in conda, or ``impi-rt`` in PyPI): ::
 
         conda install -c conda-forge impi_rt mpi=*=impi
 
-    Using distributed mode with non-MPICH-compatible backends such as OpenMPI requires compiling the
-    library from source with that backend.
+    Using distributed mode with non-MPICH-compatible backends such as OpenMPI requires
+    :doc:`compiling the library from source <building-from-source>` with that backend.
 
     See the docs for :ref:`SPMD mode <distributed>` for more details.
 
@@ -74,17 +77,19 @@ same algorithms to much larger problem sizes.
 
             .. warning:: Packages from the Intel channel are meant to be compatible with dependencies from ``conda-forge``, and might not work correctly in environments that have packages installed from the ``anaconda`` channel.
 
-        .. tab:: From Intel's pip Index
+        .. tab:: PyPI
             ::
 
-                pip install --index-url https://software.repos.intel.com/python/pypi mpi4py impi_rt
+                pip install mpi4py impi-rt
+
+            .. warning:: The command above might not necessarily result in an ``mpi4py`` environment that uses the ``impi-rt`` package from PyPI if there are multiple MPI installations. See :ref:`SPMD mode <distributed>` for more details.
 
 
 Using distributed mode
 ----------------------
 
-In order to use distributed mode, the code to execute must be saved in a Python file,
-and this Python file must be executed through an MPI runner (``mpiexec`` / ``mpirun``).
+To run distributed code across multiple processes, store the code in a Python file and
+execute that file through an MPI runner (``mpiexec`` / ``mpirun``).
 The MPI runner in turn is the software that handles aspects like which nodes to use,
 inter-node communication, and so on. The same Python code in the file will be executed
 on all nodes, so the Python code may contain some logic to load the right subset of the
@@ -94,6 +99,14 @@ From the ``daal4py`` side, in order to use distributed mode, algorithm construct
 be passed argument ``distributed=True``, method ``.compute()`` should be passed the right
 subset of the data for each node, and after the distributed computations are finalized,
 function :obj:`daal4py.daalfini` must be called before accessing the results object.
+For this multi-process execution, user code does not need to call ``MPI_Init``
+or :obj:`daal4py.daalinit`: the first distributed operation initializes its
+transceiver lazily. If an MPI runtime was already initialized, for example by
+|mpi4py|, ``daal4py`` uses it and :obj:`daal4py.daalfini` leaves finalization
+to its initializer. Otherwise, :obj:`daal4py.daalfini` finalizes the MPI runtime that
+``daal4py`` initialized. No particular communicator has to be set up for this:
+``daal4py`` only checks whether MPI has been initialized at all, and runs its
+own collectives on ``MPI_COMM_WORLD``.
 
 Example:
 
@@ -113,7 +126,9 @@ Example:
     qr_algo = daal4py.qr(distributed=True)
     qr_result = qr_algo.compute(X_node)
 
-    daal4py.daalfini() # call before accessing the results
+    # Releases daal4py's transceiver before accessing the results. This does
+    # not finalize MPI when mpi4py or another library initialized it.
+    daal4py.daalfini()
 
     # Matrix R (shape=[ncols, ncols]) is common for all nodes
     np.testing.assert_almost_equal(
@@ -185,7 +200,8 @@ Same example calling MPI functionalities from ``mpi4py`` instead:
     qr_algo = daal4py.qr(distributed=True)
     qr_result = qr_algo.compute(X_node)
 
-    daal4py.daalfini() # call before accessing results
+    # Releases daal4py's transceiver, mpi4py retains ownership of MPI.
+    daal4py.daalfini()
 
     # Matrix R (shape=[ncols, ncols]) is common for all nodes
     np.testing.assert_almost_equal(
@@ -205,6 +221,33 @@ Can be executed the same way as before: ::
     mpirun -n 2 python distributed_qr_mpi4py.py
 
 
+Selecting the communication backend
+-----------------------------------
+
+Communication between nodes is performed by a 'transceiver', which ``daal4py``
+creates when the first distributed operation runs. By default it is the MPI
+transceiver built into the package, ``daal4py.mpi_transceiver``.
+
+Environment variable ``D4P_TRANSCEIVER`` overrides that choice with the name of
+another importable Python module, which lets a different communication backend be
+used without rebuilding ``daal4py``: ::
+
+    D4P_TRANSCEIVER=my_package.my_transceiver mpirun -n 2 python my_script.py
+
+Such a module must expose an attribute named ``transceiver``, holding an integer
+that is the address of a ``std::shared_ptr<transceiver_iface>`` owned by that
+module, where ``transceiver_iface`` is the C++ interface declared in
+``src/transceiver.h``. The module is imported, and the attribute read, once per
+transceiver creation.
+
+.. warning::
+    This is an advanced, unsupported extension point aimed at out-of-tree
+    backends - no module implementing it is distributed with |sklearnex|. The type
+    that has to be exported is a C++ implementation detail rather than a stable
+    interface, and it is expected to change: see
+    `issue #3375 <https://github.com/uxlfoundation/scikit-learn-intelex/issues/3375>`__.
+
+
 Supported algorithms
 --------------------
 
@@ -215,7 +258,6 @@ The following algorithms in ``daal4py`` have support for distributed mode:
 - :obj:`SVD <daal4py.svd>`
 - :obj:`Linear Regression <daal4py.linear_regression_training>`
 - :obj:`Ridge Regression <daal4py.ridge_regression_training>`
-- :obj:`Multinomial Naive Bayes <daal4py.multinomial_naive_bayes_training>`
 - :obj:`K-Means <daal4py.kmeans>`
 - :obj:`DBSCAN <daal4py.dbscan>`
 - :obj:`Covariance <daal4py.covariance>`

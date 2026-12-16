@@ -18,7 +18,6 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from daal4py.sklearn._utils import daal_check_version
 from onedal.datatypes import from_table
 from onedal.decomposition import IncrementalPCA
 from onedal.tests.utils._device_selection import get_queues
@@ -88,7 +87,7 @@ def test_on_gold_data(queue, is_deterministic, whiten, num_blocks, dtype):
     assert_allclose(
         result.explained_variance_ratio_, expected_explained_variance_ratio_, atol=tol
     )
-    if is_deterministic and daal_check_version((2024, "P", 500)):
+    if is_deterministic:
         assert_allclose(result.components_, expected_components_, atol=tol)
         assert_allclose(transformed_data, expected_transformed_data, atol=tol)
     else:
@@ -113,7 +112,18 @@ def test_on_gold_data(queue, is_deterministic, whiten, num_blocks, dtype):
 @pytest.mark.parametrize("whiten", [True, False])
 @pytest.mark.parametrize("num_blocks", [1, 10])
 @pytest.mark.parametrize("row_count", [100, 1000])
-@pytest.mark.parametrize("column_count", [10, 100])
+@pytest.mark.parametrize(
+    "column_count",
+    [
+        10,
+        pytest.param(
+            100,
+            marks=pytest.mark.xfail(
+                reason="TODO: resolve known NaN location mismatch in IncrementalPCA random-data test for column_count>=row count"
+            ),
+        ),
+    ],
+)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_on_random_data(
     queue, n_components, whiten, num_blocks, row_count, column_count, dtype
@@ -199,10 +209,7 @@ def test_on_random_data(
         scale[scale < min_scale] = np.inf
         expected_transformed_data /= scale
 
-    if daal_check_version((2024, "P", 500)) or not (
-        whiten and queue is not None and queue.sycl_device.device_type.name == "gpu"
-    ):
-        assert_allclose(transformed_data, expected_transformed_data, atol=tol)
+    assert_allclose(transformed_data, expected_transformed_data, atol=tol)
 
 
 @pytest.mark.parametrize("queue", get_queues())

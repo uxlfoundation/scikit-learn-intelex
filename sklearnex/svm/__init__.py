@@ -14,16 +14,6 @@
 # limitations under the License.
 # ==============================================================================
 
-from .._utils import get_sklearnex_version
+from ._classes import SVC, SVR, NuSVC, NuSVR
 
-if get_sklearnex_version((2021, "P", 300)):
-    from .nusvc import NuSVC
-    from .nusvr import NuSVR
-    from .svc import SVC
-    from .svr import SVR
-
-    __all__ = ["SVR", "SVC", "NuSVC", "NuSVR"]
-else:
-    from daal4py.sklearn.svm import SVC
-
-    __all__ = ["SVC"]
+__all__ = ["SVR", "SVC", "NuSVC", "NuSVR"]

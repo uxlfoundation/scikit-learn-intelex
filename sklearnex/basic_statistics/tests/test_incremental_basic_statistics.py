@@ -14,16 +14,21 @@
 # limitations under the License.
 # ===============================================================================
 
+import array_api_strict
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from daal4py.sklearn._utils import daal_check_version
+from daal4py.sklearn._utils import _package_check_version, sklearn_check_version
 from onedal.basic_statistics.tests.utils import options_and_tests
 from onedal.tests.utils._dataframes_support import (
+    _as_numpy,
+    _assert_in_namespace,
     _convert_to_dataframe,
+    assert_allclose_numpy,
     get_dataframes_and_queues,
 )
+from onedal.tests.utils._device_selection import is_sycl_device_available
 from sklearnex.basic_statistics import IncrementalBasicStatistics
 
 
@@ -56,16 +61,18 @@ def test_partial_fit_multiple_options_on_gold_data(dataframe, queue, weighted, d
         expected_weighted_mean = np.array([0.25, 0.25])
         expected_weighted_min = np.array([0, 0])
         expected_weighted_max = np.array([0.5, 0.5])
-        assert_allclose(expected_weighted_mean, result.mean)
-        assert_allclose(expected_weighted_max, result.max)
-        assert_allclose(expected_weighted_min, result.min)
+        _assert_in_namespace(result.mean_, dataframe)
+        assert_allclose_numpy(expected_weighted_mean, result.mean_)
+        assert_allclose_numpy(expected_weighted_max, result.max_)
+        assert_allclose_numpy(expected_weighted_min, result.min_)
     else:
         expected_mean = np.array([0.5, 0.5])
         expected_min = np.array([0, 0])
         expected_max = np.array([1, 1])
-        assert_allclose(expected_mean, result.mean)
-        assert_allclose(expected_max, result.max)
-        assert_allclose(expected_min, result.min)
+        _assert_in_namespace(result.mean_, dataframe)
+        assert_allclose_numpy(expected_mean, result.mean_)
+        assert_allclose_numpy(expected_max, result.max_)
+        assert_allclose_numpy(expected_min, result.min_)
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -103,7 +110,8 @@ def test_partial_fit_single_option_on_random_data(
         else:
             result = incbs.partial_fit(X_split_df)
 
-    res = getattr(result, result_option)
+    _assert_in_namespace(getattr(result, result_option + "_"), dataframe)
+    res = _as_numpy(getattr(result, result_option + "_"))
     if weighted:
         weighted_data = np.diag(weights) @ X
         gtr = function(weighted_data)
@@ -146,7 +154,12 @@ def test_partial_fit_multiple_options_on_random_data(
         else:
             result = incbs.partial_fit(X_split_df)
 
-    res_mean, res_max, res_sum = result.mean, result.max, result.sum
+    _assert_in_namespace(result.mean_, dataframe)
+    res_mean, res_max, res_sum = (
+        _as_numpy(result.mean_),
+        _as_numpy(result.max_),
+        _as_numpy(result.sum_),
+    )
     if weighted:
         weighted_data = np.diag(weights) @ X
         gtr_mean, gtr_max, gtr_sum = (
@@ -205,7 +218,8 @@ def test_partial_fit_all_option_on_random_data(
     for result_option in options_and_tests:
         function, tols = options_and_tests[result_option]
         fp32tol, fp64tol = tols
-        res = getattr(result, result_option)
+        _assert_in_namespace(getattr(result, result_option + "_"), dataframe)
+        res = _as_numpy(getattr(result, result_option + "_"))
         if weighted:
             gtr = function(weighted_data)
         else:
@@ -236,16 +250,18 @@ def test_fit_multiple_options_on_gold_data(dataframe, queue, weighted, dtype):
         expected_weighted_mean = np.array([0.25, 0.25])
         expected_weighted_min = np.array([0, 0])
         expected_weighted_max = np.array([0.5, 0.5])
-        assert_allclose(expected_weighted_mean, result.mean)
-        assert_allclose(expected_weighted_max, result.max)
-        assert_allclose(expected_weighted_min, result.min)
+        _assert_in_namespace(result.mean_, dataframe)
+        assert_allclose_numpy(expected_weighted_mean, result.mean_)
+        assert_allclose_numpy(expected_weighted_max, result.max_)
+        assert_allclose_numpy(expected_weighted_min, result.min_)
     else:
         expected_mean = np.array([0.5, 0.5])
         expected_min = np.array([0, 0])
         expected_max = np.array([1, 1])
-        assert_allclose(expected_mean, result.mean)
-        assert_allclose(expected_max, result.max)
-        assert_allclose(expected_min, result.min)
+        _assert_in_namespace(result.mean_, dataframe)
+        assert_allclose_numpy(expected_mean, result.mean_)
+        assert_allclose_numpy(expected_max, result.max_)
+        assert_allclose_numpy(expected_min, result.min_)
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -279,7 +295,8 @@ def test_fit_single_option_on_random_data(
     else:
         result = incbs.fit(X_df)
 
-    res = getattr(result, result_option)
+    _assert_in_namespace(getattr(result, result_option + "_"), dataframe)
+    res = _as_numpy(getattr(result, result_option + "_"))
     if weighted:
         weighted_data = np.diag(weights) @ X
         gtr = function(weighted_data)
@@ -318,7 +335,12 @@ def test_fit_multiple_options_on_random_data(
     else:
         result = incbs.fit(X_df)
 
-    res_mean, res_max, res_sum = result.mean, result.max, result.sum
+    _assert_in_namespace(result.mean_, dataframe)
+    res_mean, res_max, res_sum = (
+        _as_numpy(result.mean_),
+        _as_numpy(result.max_),
+        _as_numpy(result.sum_),
+    )
     if weighted:
         weighted_data = np.diag(weights) @ X
         gtr_mean, gtr_max, gtr_sum = (
@@ -371,7 +393,8 @@ def test_fit_all_option_on_random_data(
     for result_option in options_and_tests:
         function, tols = options_and_tests[result_option]
         fp32tol, fp64tol = tols
-        res = getattr(result, result_option)
+        _assert_in_namespace(getattr(result, result_option + "_"), dataframe)
+        res = _as_numpy(getattr(result, result_option + "_"))
         if weighted:
             gtr = function(weighted_data)
         else:
@@ -380,26 +403,9 @@ def test_fit_all_option_on_random_data(
         assert_allclose(gtr, res, atol=tol)
 
 
-def test_warning():
-    basicstat = IncrementalBasicStatistics("all")
-    # Only 2d inputs supported into IncrementalBasicStatistics
-    data = np.array([[0.0], [1.0]])
-
-    basicstat.fit(data)
-    for i in basicstat._onedal_estimator.get_all_result_options():
-        with pytest.warns(
-            UserWarning,
-            match="Result attributes without a trailing underscore were deprecated in version 2025.1 and will be removed in 2026.0",
-        ) as warn_record:
-            getattr(basicstat, i)
-
-        if daal_check_version((2026, "P", 0)):
-            assert len(warn_record) == 0, i
-        else:
-            assert len(warn_record) == 1, i
-
-
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+# dpnp/array_api excluded: fitted state stays device-bound under array_api_dispatch
+# and SYCL-queue-backed arrays are not picklable.
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues("numpy,pandas"))
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_sklearnex_incremental_estimatior_pickle(dataframe, queue, dtype):
     import pickle
@@ -438,8 +444,8 @@ def test_sklearnex_incremental_estimatior_pickle(dataframe, queue, dtype):
     for result_option in options_and_tests:
         _, tols = options_and_tests[result_option]
         fp32tol, fp64tol = tols
-        res = getattr(incbs, result_option)
-        res_loaded = getattr(incbs_loaded, result_option)
+        res = _as_numpy(getattr(incbs, result_option + "_"))
+        res_loaded = _as_numpy(getattr(incbs_loaded, result_option + "_"))
         tol = fp32tol if res.dtype == np.float32 else fp64tol
         assert_allclose(res, res_loaded, atol=tol)
 
@@ -449,7 +455,54 @@ def test_sklearnex_incremental_estimatior_pickle(dataframe, queue, dtype):
     for result_option in options_and_tests:
         _, tols = options_and_tests[result_option]
         fp32tol, fp64tol = tols
-        res = getattr(incbs, result_option)
-        res_loaded = getattr(incbs_loaded, result_option)
+        res = _as_numpy(getattr(incbs, result_option + "_"))
+        res_loaded = _as_numpy(getattr(incbs_loaded, result_option + "_"))
         tol = fp32tol if res.dtype == np.float32 else fp64tol
         assert_allclose(res, res_loaded, atol=tol)
+
+
+@pytest.mark.parametrize("underscore_first", [False, True])
+def test_results_have_underscores(underscore_first):
+    X = np.arange(10).reshape((-1, 1))
+    bs = IncrementalBasicStatistics().fit(X)
+
+    # Note: these are generated dynamically. Need to
+    # test them in different order to ensure calling
+    # one doesn't set the other and then change results.
+    if underscore_first:
+        assert hasattr(bs, "mean_")
+        assert not hasattr(bs, "mean")
+    else:
+        assert not hasattr(bs, "mean")
+        assert hasattr(bs, "mean_")
+
+
+@pytest.mark.skipif(
+    not sklearn_check_version("1.9"),
+    reason="Test for functionality introduced in later scikit-learn versions.",
+)
+@pytest.mark.skipif(
+    not _package_check_version("2.1", np.__version__),
+    reason="Array API functionality requires more recent version of NumPy.",
+)
+@pytest.mark.parametrize(
+    "X_xp",
+    [np, array_api_strict],
+)
+@pytest.mark.parametrize(
+    "w_xp",
+    [np, array_api_strict],
+)
+def test_incbs_weights_in_different_namespace(X_xp, w_xp, with_array_api):
+    from sklearnex.basic_statistics import IncrementalBasicStatistics
+
+    rng = np.random.default_rng(seed=123)
+    X = rng.random(size=(10, 3))
+    w = rng.gamma(1, size=X.shape[0])
+
+    X_ = X_xp.asarray(X)
+    w_ = w_xp.asarray(w)
+
+    incbs = IncrementalBasicStatistics().fit(X_, w_)
+    incbs.partial_fit(X_, w_)
+    incbs.partial_fit(X_, w)

@@ -26,15 +26,15 @@ permissions: read-all
 jobs:
   upload_coverage:
     name: Codecov
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     if: ${{ github.repository == 'uxlfoundation/scikit-learn-intelex' && github.event.workflow_run.conclusion == 'success' }}
     timeout-minutes: 5
 
     steps:
       - name: Checkout Scikit-learn-intelex
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       - name: Download artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           path: coverage
           github-token: ${{ github.token }}

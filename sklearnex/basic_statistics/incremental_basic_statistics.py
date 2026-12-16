@@ -16,6 +16,8 @@
 
 from sklearn.base import BaseEstimator
 from sklearn.utils import gen_batches
+from sklearn.utils._array_api import get_namespace
+from sklearn.utils._param_validation import Interval, StrOptions
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
 from daal4py.sklearn._utils import sklearn_check_version
@@ -23,18 +25,20 @@ from onedal.basic_statistics import (
     IncrementalBasicStatistics as onedal_IncrementalBasicStatistics,
 )
 
-from .._config import get_config
 from .._device_offload import dispatch
 from .._utils import PatchingConditionsChain, _add_inc_serialization_note
 from ..base import oneDALEstimator
-from ..utils._array_api import enable_array_api, get_namespace
+from ..utils._array_api import enable_array_api
 from ..utils.validation import _check_sample_weight, validate_data
 
-if sklearn_check_version("1.2"):
-    from sklearn.utils._param_validation import Interval, StrOptions
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import (
+        check_same_namespace,
+        get_namespace_and_device,
+        move_to,
+    )
 
 import numbers
-import warnings
 
 
 @enable_array_api
@@ -44,8 +48,8 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
     Incremental estimator for basic statistics.
 
     Calculates basic statistics on the given data, allows for computation
-    when the data are split into batches. The user can use ``partial_fit``
-    method to provide a single batch of data or use the ``fit`` method to
+    when the data are split into batches. The user can use :meth:`partial_fit`
+    method to provide a single batch of data or use the :meth:`fit` method to
     provide the entire dataset.
 
     Parameters
@@ -55,7 +59,7 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
 
     batch_size : int, default=None
         The number of samples to use for each batch. Only used when calling
-        ``fit``. If ``batch_size`` is ``None``, then ``batch_size``
+        :meth:`fit`. If ``batch_size`` is ``None``, then ``batch_size``
         is inferred from the data and set to ``5 * n_features``.
 
     Attributes
@@ -99,18 +103,13 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
             Inferred batch size from ``batch_size``.
 
         n_features_in_ : int
-            Number of features seen during ``fit`` or  ``partial_fit``.
-
-    Notes
-    -----
-    Attribute exists only if corresponding result option has been provided.
-
-    Names of attributes without the trailing underscore are supported
-    currently but deprecated in 2025.1 and will be removed in 2026.0.
-
-    Sparse data formats are not supported. Input dtype must be ``float32`` or ``float64``.
+            Number of features seen during :meth:`fit` or  :meth:`partial_fit`.
 
     %incremental_serialization_note%
+
+    Attribute exists only if corresponding result option has been provided.
+
+    Sparse data formats are not supported. Input dtype must be ``float32`` or ``float64``.
 
     Examples
     --------
@@ -131,32 +130,31 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
     np.array([3., 4.])
     """
 
-    __doc__ = _add_inc_serialization_note(__doc__)
+    __doc__ = _add_inc_serialization_note(__doc__, plural=True)
 
     _onedal_incremental_basic_statistics = staticmethod(onedal_IncrementalBasicStatistics)
 
-    if sklearn_check_version("1.2"):
-        _parameter_constraints: dict = {
-            "result_options": [
-                StrOptions(
-                    {
-                        "all",
-                        "min",
-                        "max",
-                        "sum",
-                        "mean",
-                        "variance",
-                        "variation",
-                        "sum_squares",
-                        "standard_deviation",
-                        "sum_squares_centered",
-                        "second_order_raw_moment",
-                    }
-                ),
-                list,
-            ],
-            "batch_size": [Interval(numbers.Integral, 1, None, closed="left"), None],
-        }
+    _parameter_constraints: dict = {
+        "result_options": [
+            StrOptions(
+                {
+                    "all",
+                    "min",
+                    "max",
+                    "sum",
+                    "mean",
+                    "variance",
+                    "variation",
+                    "sum_squares",
+                    "standard_deviation",
+                    "sum_squares_centered",
+                    "second_order_raw_moment",
+                }
+            ),
+            list,
+        ],
+        "batch_size": [Interval(numbers.Integral, 1, None, closed="left"), None],
+    }
 
     def __init__(self, result_options="all", batch_size=None):
         self.result_options = result_options
@@ -180,8 +178,7 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
     def _onedal_partial_fit(self, X, sample_weight=None, queue=None, check_input=True):
         first_pass = not hasattr(self, "n_samples_seen_") or self.n_samples_seen_ == 0
 
-        # never check input when using raw input
-        if check_input and not get_config()["use_raw_input"]:
+        if check_input:
             xp, _ = get_namespace(X)
             X = validate_data(
                 self,
@@ -191,9 +188,16 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
             )
 
             if sample_weight is not None:
+                # SPMD ranks may hold an all-zero local weight block while the
+                # global aggregate is non-zero, so don't reject all-zero weights.
                 sample_weight = _check_sample_weight(
-                    sample_weight, X, dtype=[xp.float64, xp.float32]
+                    sample_weight,
+                    X,
+                    dtype=[xp.float64, xp.float32],
+                    allow_all_zero_weights=True,
                 )
+        else:
+            xp = None
 
         if first_pass:
             self.n_samples_seen_ = X.shape[0]
@@ -210,14 +214,18 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
         self._need_to_finalize = True
 
     def _onedal_fit(self, X, sample_weight=None, queue=None):
-        if not get_config()["use_raw_input"]:
-            xp, _ = get_namespace(X, sample_weight)
-            X = validate_data(self, X, dtype=[xp.float64, xp.float32])
+        xp, _ = get_namespace(X, sample_weight)
+        X = validate_data(self, X, dtype=[xp.float64, xp.float32])
 
-            if sample_weight is not None:
-                sample_weight = _check_sample_weight(
-                    sample_weight, X, dtype=[xp.float64, xp.float32]
-                )
+        if sample_weight is not None:
+            # SPMD ranks may hold an all-zero local weight block while the
+            # global aggregate is non-zero, so don't reject all-zero weights.
+            sample_weight = _check_sample_weight(
+                sample_weight,
+                X,
+                dtype=[xp.float64, xp.float32],
+                allow_all_zero_weights=True,
+            )
 
         _, n_features = X.shape
         if self.batch_size is None:
@@ -230,7 +238,7 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
             self._onedal_estimator._reset()
 
         for batch in gen_batches(X.shape[0], self.batch_size_):
-            X_batch = X[batch]
+            X_batch = X[batch, :]
             weights_batch = sample_weight[batch] if sample_weight is not None else None
             self._onedal_partial_fit(
                 X_batch, weights_batch, queue=queue, check_input=False
@@ -252,18 +260,8 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
         if is_statistic_attr:
             if self._need_to_finalize:
                 self._onedal_finalize_fit()
-            if sattr == attr:
-                warnings.warn(
-                    "Result attributes without a trailing underscore were deprecated in version 2025.1 and will be removed in 2026.0"
-                )
-                attr += "_"
             return getattr(self._onedal_estimator, attr)
-        if attr in self.__dict__:
-            return self.__dict__[attr]
-
-        raise AttributeError(
-            f"'{self.__class__.__name__}' object has no attribute '{attr}'"
-        )
+        return self.__getattribute__(attr)
 
     def partial_fit(self, X, sample_weight=None, check_input=True):
         """Incremental fit with X. All of X is processed as a single batch.
@@ -288,7 +286,7 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
         self : IncrementalBasicStatistics
             Returns the instance itself.
         """
-        if sklearn_check_version("1.2") and check_input:
+        if check_input:
             self._validate_params()
         dispatch(
             self,
@@ -323,8 +321,7 @@ class IncrementalBasicStatistics(oneDALEstimator, BaseEstimator):
         self : IncrementalBasicStatistics
             Returns the instance itself.
         """
-        if sklearn_check_version("1.2"):
-            self._validate_params()
+        self._validate_params()
         dispatch(
             self,
             "fit",

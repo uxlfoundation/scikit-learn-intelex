@@ -17,15 +17,11 @@ from abc import ABCMeta
 
 import numpy as np
 
-from daal4py.sklearn._utils import daal_check_version
-from onedal._device_offload import supports_queue
-from onedal.common._backend import bind_default_backend
-
 from .._config import _get_config
+from .._device_offload import supports_queue
+from ..common._backend import bind_default_backend
 from ..common.hyperparameters import get_hyperparameters
 from ..datatypes import from_table, to_table
-from ..utils._array_api import _get_sycl_namespace
-from ..utils.validation import _check_array
 
 
 class BaseEmpiricalCovariance(metaclass=ABCMeta):
@@ -38,16 +34,12 @@ class BaseEmpiricalCovariance(metaclass=ABCMeta):
     def compute(self, *args, **kwargs): ...
 
     def _get_onedal_params(self, dtype=np.float32):
-        params = {
+        return {
             "fptype": dtype,
             "method": self.method,
+            "bias": self.bias,
+            "assumeCentered": self.assume_centered,
         }
-        if daal_check_version((2024, "P", 1)):
-            params["bias"] = self.bias
-        if daal_check_version((2024, "P", 400)):
-            params["assumeCentered"] = self.assume_centered
-
-        return params
 
 
 class EmpiricalCovariance(BaseEmpiricalCovariance):
@@ -109,13 +101,7 @@ class EmpiricalCovariance(BaseEmpiricalCovariance):
             result = self.compute(params, hparams.backend, X_table)
         else:
             result = self.compute(params, X_table)
-        if daal_check_version((2024, "P", 1)) or (not self.bias):
-            self.covariance_ = from_table(result.cov_matrix, like=X)
-        else:
-            self.covariance_ = (
-                from_table(result.cov_matrix, like=X) * (X.shape[0] - 1) / X.shape[0]
-            )
-
+        self.covariance_ = from_table(result.cov_matrix, like=X)
         self.location_ = from_table(result.means, like=X)[0, ...]
 
         return self

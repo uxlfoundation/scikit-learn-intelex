@@ -21,19 +21,26 @@
 #include <numpy/arrayobject.h>
 #include "daal4py_defines.h"
 
-#if PY_VERSION_HEX >= 0x03000000
-    #define PyString_Check(name)                PyUnicode_Check(name)
-    #define PyString_AsString(str)              PyUnicode_AsUTF8(str)
-    #define PyString_FromString(str)            PyUnicode_FromString(str)
-    #define PyString_FromStringAndSize(str, sz) PyUnicode_FromStringAndSize(str, sz)
-    #define PyInt_AsSsize_t                     PyLong_AsSsize_t
-#endif
+#define PyString_Check(name)                PyUnicode_Check(name)
+#define PyString_AsString(str)              PyUnicode_AsUTF8(str)
+#define PyString_FromString(str)            PyUnicode_FromString(str)
+#define PyString_FromStringAndSize(str, sz) PyUnicode_FromStringAndSize(str, sz)
+#define PyInt_AsSsize_t                     PyLong_AsSsize_t
 
 #if NPY_ABI_VERSION < 0x02000000
     #define PyDataType_ELSIZE(descr) ((descr)->elsize)
     #define PyDataType_NAMES(descr)  ((descr)->names)
     #define PyDataType_FIELDS(descr) ((descr)->fields)
 #endif
+
+inline bool can_decref_python_object()
+{
+    if (!Py_IsInitialized()) return false;
+#if PY_VERSION_HEX >= 0x030D0000 // >= Python 3.13
+    if (Py_IsFinalizing()) return false;
+#endif
+    return true;
+}
 
 #define SET_NPY_FEATURE(_T, _M, _E)                                                                                      \
     switch (_T)                                                                                                          \
@@ -92,10 +99,12 @@ struct npy_type<int>
 class NpyNonContigHandler
 {
 public:
+    // The array reference is owned by NpyNumericTable, which increfs in its
+    // constructor and decrefs in its destructor. This must not take a reference
+    // of its own: nothing ever releases it, and the sibling NpyStructHandler
+    // never took one either, so the two handlers disagreed on ownership.
     static daal::data_management::NumericTableDictionaryPtr init(PyArrayObject * ary)
     {
-        Py_XINCREF(ary);
-
         PyArray_Descr * descr = PyArray_DESCR(ary); // type descriptor
 
         if (PyArray_NDIM(ary) != 2)
@@ -200,7 +209,16 @@ public:
             throw std::invalid_argument("Encountered unexpected element size or type when copying block.");
         }
 
+        // On free-threaded builds the GIL is not held around this loop, so
+        // releasing it here would unbalance the PyGILState_Ensure() taken at
+        // the top of this function: every path out of it - including the early
+        // returns and the throw above - pairs with exactly one Release, and
+        // PyGILState_Ensure/Release must nest per thread. The loop below only
+        // touches the NumPy iterator's buffers, not the interpreter, so keeping
+        // the state held across it is safe.
+#ifndef Py_GIL_DISABLED
         PyGILState_Release(__state);
+#endif
 
         // ptr to column in block
         T * blockPtr = block.getBlockPtr();
@@ -231,7 +249,10 @@ public:
             } while (iternext(iter));
         }
 
+        // Re-acquire only if it was released above - see the note there.
+#ifndef Py_GIL_DISABLED
         __state = PyGILState_Ensure();
+#endif
         NpyIter_Deallocate(iter);
         PyGILState_Release(__state);
         return;
@@ -317,7 +338,12 @@ public:
             // iterate through column, use casting functions to upcast, dataptr will point to current element
             void ** dataptr = reinterpret_cast<void **>(NpyIter_GetDataPtrArray(iter));
 
+            // Same GIL-state pairing as above: on free-threaded builds the
+            // state stays held across the copy loop so that each Ensure has
+            // exactly one matching Release on every path.
+#ifndef Py_GIL_DISABLED
             PyGILState_Release(__state);
+#endif
 
             if (WBack)
             {
@@ -338,7 +364,10 @@ public:
                 } while (iternext(iter) && n < nrows);
             }
 
+            // Re-acquire only if it was released above.
+#ifndef Py_GIL_DISABLED
             __state = PyGILState_Ensure();
+#endif
             // deallocate iterator
             NpyIter_Deallocate(iter);
         }
@@ -362,41 +391,59 @@ public:
      */
     NpyNumericTable(PyArrayObject * ary) : NumericTable(daal::data_management::NumericTableDictionaryPtr()), _ary(ary)
     {
-        _ddict = Hndlr::init(_ary);
-        setNumberOfRows(PyArray_DIMS(ary)[0]);
-        _layout    = daal::data_management::NumericTableIface::aos;
-        _memStatus = daal::data_management::NumericTableIface::userAllocated;
+        Py_INCREF(_ary);
+        try
+        {
+            _ddict = Hndlr::init(_ary);
+            setNumberOfRows(PyArray_DIMS(ary)[0]);
+            _layout    = daal::data_management::NumericTableIface::aos;
+            _memStatus = daal::data_management::NumericTableIface::userAllocated;
+        }
+        catch (...)
+        {
+            Py_DECREF(_ary);
+            _ary = nullptr;
+            throw;
+        }
     }
 
     /** \private */
-    ~NpyNumericTable() { Py_XDECREF(_ary); }
+    ~NpyNumericTable()
+    {
+        if (_ary && can_decref_python_object())
+        {
+            PyGILState_STATE state = PyGILState_Ensure();
+            Py_DECREF(_ary);
+            PyGILState_Release(state);
+        }
+    }
 
-    virtual daal::services::Status resize(size_t nrows) DAAL_C11_OVERRIDE { throw std::invalid_argument("Resizing numpy array through daal not supported."); }
+    virtual daal::services::Status resize(size_t nrows) override { throw std::invalid_argument("Resizing numpy array through daal not supported."); }
 
-    virtual int getSerializationTag() const DAAL_C11_OVERRIDE
+    virtual int getSerializationTag() const override
     {
         return 3333; // independent of template arg Hndlr!
     }
 
-    daal::services::Status getBlockOfRows(size_t vector_idx, size_t vector_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<double> & block) DAAL_C11_OVERRIDE { return getTBlock<double>(vector_idx, vector_num, rwflag, block); }
-    daal::services::Status getBlockOfRows(size_t vector_idx, size_t vector_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<float> & block) DAAL_C11_OVERRIDE { return getTBlock<float>(vector_idx, vector_num, rwflag, block); }
-    daal::services::Status getBlockOfRows(size_t vector_idx, size_t vector_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<int> & block) DAAL_C11_OVERRIDE { return getTBlock<int>(vector_idx, vector_num, rwflag, block); }
+    daal::services::Status getBlockOfRows(size_t vector_idx, size_t vector_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<double> & block) override { return getTBlock<double>(vector_idx, vector_num, rwflag, block); }
+    daal::services::Status getBlockOfRows(size_t vector_idx, size_t vector_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<float> & block) override { return getTBlock<float>(vector_idx, vector_num, rwflag, block); }
+    daal::services::Status getBlockOfRows(size_t vector_idx, size_t vector_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<int> & block) override { return getTBlock<int>(vector_idx, vector_num, rwflag, block); }
 
-    daal::services::Status releaseBlockOfRows(daal::data_management::BlockDescriptor<double> & block) DAAL_C11_OVERRIDE { return releaseTBlock<double>(block); }
-    daal::services::Status releaseBlockOfRows(daal::data_management::BlockDescriptor<float> & block) DAAL_C11_OVERRIDE { return releaseTBlock<float>(block); }
-    daal::services::Status releaseBlockOfRows(daal::data_management::BlockDescriptor<int> & block) DAAL_C11_OVERRIDE { return releaseTBlock<int>(block); }
+    daal::services::Status releaseBlockOfRows(daal::data_management::BlockDescriptor<double> & block) override { return releaseTBlock<double>(block); }
+    daal::services::Status releaseBlockOfRows(daal::data_management::BlockDescriptor<float> & block) override { return releaseTBlock<float>(block); }
+    daal::services::Status releaseBlockOfRows(daal::data_management::BlockDescriptor<int> & block) override { return releaseTBlock<int>(block); }
 
-    daal::services::Status getBlockOfColumnValues(size_t feature_idx, size_t vector_idx, size_t value_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<double> & block) DAAL_C11_OVERRIDE { return getTBlock<double>(vector_idx, value_num, rwflag, block, feature_idx, 1); }
-    daal::services::Status getBlockOfColumnValues(size_t feature_idx, size_t vector_idx, size_t value_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<float> & block) DAAL_C11_OVERRIDE { return getTBlock<float>(vector_idx, value_num, rwflag, block, feature_idx, 1); }
-    daal::services::Status getBlockOfColumnValues(size_t feature_idx, size_t vector_idx, size_t value_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<int> & block) DAAL_C11_OVERRIDE { return getTBlock<int>(vector_idx, value_num, rwflag, block, feature_idx, 1); }
+    daal::services::Status getBlockOfColumnValues(size_t feature_idx, size_t vector_idx, size_t value_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<double> & block) override { return getTBlock<double>(vector_idx, value_num, rwflag, block, feature_idx, 1); }
+    daal::services::Status getBlockOfColumnValues(size_t feature_idx, size_t vector_idx, size_t value_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<float> & block) override { return getTBlock<float>(vector_idx, value_num, rwflag, block, feature_idx, 1); }
+    daal::services::Status getBlockOfColumnValues(size_t feature_idx, size_t vector_idx, size_t value_num, daal::data_management::ReadWriteMode rwflag, daal::data_management::BlockDescriptor<int> & block) override { return getTBlock<int>(vector_idx, value_num, rwflag, block, feature_idx, 1); }
 
-    daal::services::Status releaseBlockOfColumnValues(daal::data_management::BlockDescriptor<double> & block) DAAL_C11_OVERRIDE { return releaseTBlock<double>(block); }
-    daal::services::Status releaseBlockOfColumnValues(daal::data_management::BlockDescriptor<float> & block) DAAL_C11_OVERRIDE { return releaseTBlock<float>(block); }
-    daal::services::Status releaseBlockOfColumnValues(daal::data_management::BlockDescriptor<int> & block) DAAL_C11_OVERRIDE { return releaseTBlock<int>(block); }
+    daal::services::Status releaseBlockOfColumnValues(daal::data_management::BlockDescriptor<double> & block) override { return releaseTBlock<double>(block); }
+    daal::services::Status releaseBlockOfColumnValues(daal::data_management::BlockDescriptor<float> & block) override { return releaseTBlock<float>(block); }
+    daal::services::Status releaseBlockOfColumnValues(daal::data_management::BlockDescriptor<int> & block) override { return releaseTBlock<int>(block); }
 
-    daal::services::Status allocateDataMemory(daal::MemType type = daal::dram) DAAL_C11_OVERRIDE { return daal::services::Status(daal::services::ErrorMethodNotSupported); }
+    daal::services::Status allocateDataMemory(daal::MemType type = daal::dram) override { return daal::services::Status(daal::services::ErrorMethodNotSupported); }
 
-    void freeDataMemory() DAAL_C11_OVERRIDE { daal::services::Status ec(daal::services::ErrorMethodNotSupported); }
+    void freeDataMemory() override { daal::services::Status ec(daal::services::ErrorMethodNotSupported); }
 
     /** \private */
     daal::services::Status serializeImpl(daal::data_management::InputDataArchive * archive)

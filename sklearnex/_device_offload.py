@@ -14,18 +14,21 @@
 # limitations under the License.
 # ==============================================================================
 
+import inspect
 from collections.abc import Callable
 from functools import wraps
 from typing import Any, Union
 
-from onedal._device_offload import _transfer_to_host
-from onedal.datatypes import copy_to_dpnp, copy_to_usm
+from sklearn.utils import get_tags
+from sklearn.utils._array_api import get_namespace
+
+from daal4py.sklearn._utils import sklearn_check_version
+from onedal._device_offload import _get_host_inputs, _transfer_to_host
 from onedal.utils import _sycl_queue_manager as QM
 from onedal.utils._array_api import _asarray, _is_numpy_namespace
-from onedal.utils._third_party import is_dpnp_ndarray
 
-from ._config import config_context, get_config, set_config
-from ._utils import PatchingConditionsChain, get_tags
+from ._config import get_config
+from ._utils import PatchingConditionsChain
 from .base import oneDALEstimator
 
 
@@ -55,7 +58,7 @@ def _get_backend(
         return patching_status.get_status(), patching_status
 
     if get_config()["allow_fallback_to_host"]:
-        # This may trigger if the ``onedal.utils._sycl_queue_manager.__non_queue``
+        # This may trigger if the ``onedal.utils._sycl_queue_manager.__globals.non_queue``
         # object is the queue (e.g. if non-SYCL device data is encountered)
         QM.fallback_to_host()
         return None, None
@@ -79,7 +82,7 @@ def dispatch(
 
     Depending on support conditions, oneDAL will be called, otherwise it will
     fall back to calling scikit-learn.  Dispatching to oneDAL can be influenced
-    by the 'use_raw_input' or 'allow_fallback_to_host' config parameters.
+    by the 'allow_fallback_to_host' config parameter.
 
     Parameters
     ----------
@@ -111,9 +114,6 @@ def dispatch(
         object types should match for the sklearn and onedal object methods.
     """
 
-    if get_config()["use_raw_input"]:
-        return branches["onedal"](obj, *args, **kwargs)
-
     # Determine if array_api dispatching is enabled, and if estimator is capable
     onedal_array_api = _array_api_offload() and get_tags(obj).onedal_array_api
     sklearn_array_api = _array_api_offload() and get_tags(obj).array_api_support
@@ -124,7 +124,19 @@ def dispatch(
     # The _sycl_queue_manager verifies all arguments are on a single SYCL device or
     # cpu and will otherwise throw an error. If located on a non-SYCL, non-CPU
     # device, a special queue is set which will cause a failure in ``_get_backend``
-    with QM.manage_global_queue(None, *args):
+    # Comment 2026-04-27: as of scikit-learn1.9, the behavior described above should
+    # no longer apply - instead, data should be moved to the namespace and device
+    # of either 'X' (in estimators) or 'y' (in metrics) if it wasn't originally there.
+    # But note that this requires doing the movements manually in every estimator.
+    # It should not move things right here, because up to this point, 'y' is whatever
+    # the user supplied, which can be strings for classifiers for example, which cannot
+    # be moved to a GPU device.
+    context = (
+        QM.manage_global_queue(None, *args)
+        if not _array_api_offload() or not sklearn_check_version("1.9")
+        else QM.manage_global_queue(None, *(args[:1]))
+    )
+    with context:
         if onedal_array_api:
             backend, patching_status = _get_backend(obj, method_name, *args)
             if backend:
@@ -135,13 +147,12 @@ def dispatch(
                 patching_status.write_log(transferred_to_host=False)
                 return branches["sklearn"](obj, *args, **kwargs)
 
-        # move data to host because of multiple reasons: array_api fallback to host,
-        # non array_api supporting oneDAL code, issues with usm support in sklearn.
-        has_usm_data_for_args, hostargs = _transfer_to_host(*args)
-        has_usm_data_for_kwargs, hostvalues = _transfer_to_host(*kwargs.values())
+        # move data to host because of multiple reasons: array_api fallback to host
+        # and non array_api supporting oneDAL code
+        _, hostargs = _transfer_to_host(*args)
+        _, hostvalues = _transfer_to_host(*kwargs.values())
 
         hostkwargs = dict(zip(kwargs.keys(), hostvalues))
-        has_usm_data = has_usm_data_for_args or has_usm_data_for_kwargs
 
         while backend is None:
             backend, patching_status = _get_backend(obj, method_name, *hostargs)
@@ -151,8 +162,7 @@ def dispatch(
             patching_status.write_log(queue=queue, transferred_to_host=False)
             return branches["onedal"](obj, *hostargs, **hostkwargs, queue=queue)
         else:
-            if sklearn_array_api and not has_usm_data:
-                # dpnp fallback is not handled properly yet.
+            if sklearn_array_api:
                 patching_status.write_log(transferred_to_host=False)
                 return branches["sklearn"](obj, *args, **kwargs)
             else:
@@ -180,26 +190,89 @@ def wrap_output_data(func: Callable) -> Callable:
     @wraps(func)
     def wrapper(self, *args, **kwargs) -> Any:
         result = func(self, *args, **kwargs)
-        if not (len(args) == 0 and len(kwargs) == 0):
-            data = (*args, *kwargs.values())[0]
-            # Remove check for result __sycl_usm_array_interface__ on deprecation of use_raw_inputs
-            if (
-                usm_iface := getattr(data, "__sycl_usm_array_interface__", None)
-            ) and not hasattr(result, "__sycl_usm_array_interface__"):
-                queue = usm_iface["syclobj"]
-                return (
-                    copy_to_dpnp(queue, result)
-                    if is_dpnp_ndarray(data)
-                    else copy_to_usm(queue, result)
-                )
 
-            if get_config().get("transform_output") in ("default", None):
-                input_array_api = getattr(data, "__array_namespace__", lambda: None)()
-                if input_array_api and not _is_numpy_namespace(input_array_api):
-                    input_array_api_device = data.device
-                    result = _asarray(
-                        result, input_array_api, device=input_array_api_device
-                    )
+        # When transform_output is polars/pandas, sklearn's _set_output wrapper
+        # builds a DataFrame from the result. For array-api results whose data
+        # lives on a non-CPU device the DataFrame constructor raises: pandas with
+        # "Implicit conversion to a NumPy array is not allowed" and polars with
+        # "DataFrame constructor called with unsupported type". Transfer to host
+        # first so sklearn can wrap into the requested format.
+        if func.__name__ in ("transform", "fit_transform") and (
+            get_config().get("transform_output", "default") not in ("default", None)
+            or getattr(self, "_sklearn_output_config", {}).get("transform", "default")
+            != "default"
+        ):
+            _, (result,) = _transfer_to_host(result)
+            return result
+
+        # Array API path: result is already in the caller's namespace/device.
+        if _array_api_offload() and get_tags(self).onedal_array_api:
+            return result
+
+        if not args and not kwargs:
+            return result
+
+        data = (*args, *kwargs.values())[0]
+
+        if hasattr(data, "dtype"):
+            xp, is_array_api = get_namespace(data)
+            if is_array_api and not _is_numpy_namespace(xp):
+                device = getattr(data, "device", None)
+                if isinstance(result, tuple):
+                    result = tuple(xp.asarray(r, device=device) for r in result)
+                elif getattr(result, "ndim", 0) > 0:
+                    result = xp.asarray(result, device=device)
         return result
 
     return wrapper
+
+
+def support_input_format(func):
+    """Transform input and output function arrays to/from host.
+
+    Wraps host-side scikit-learn / daal4py fallback functions (device offload to
+    oneDAL happens in ``dispatch``): inputs are transferred to host and the output
+    is converted back to the input's array API namespace and device.
+
+    Parameters
+    ----------
+    func : callable
+       Function or method which has array data as input.
+
+    Returns
+    -------
+    wrapper_impl : callable
+        Wrapped function or method which will return matching format.
+    """
+
+    def invoke_func(self_or_None, *args, **kwargs):
+        if self_or_None is None:
+            return func(*args, **kwargs)
+        else:
+            return func(self_or_None, *args, **kwargs)
+
+    @wraps(func)
+    def wrapper_impl(*args, **kwargs):
+        # remove self from args if it is a class method
+        if inspect.isfunction(func) and "." in func.__qualname__:
+            self = args[0]
+            args = args[1:]
+        else:
+            self = None
+
+        if len(args) == 0 and len(kwargs) == 0:
+            return invoke_func(self, *args, **kwargs)
+
+        with QM.manage_global_queue(None, *args):
+            hostargs, hostkwargs = _get_host_inputs(*args, **kwargs)
+            result = invoke_func(self, *hostargs, **hostkwargs)
+
+        data = (*args, *kwargs.values())[0]
+        if get_config().get("transform_output") in ("default", None):
+            input_array_api = getattr(data, "__array_namespace__", lambda: None)()
+            if input_array_api and not _is_numpy_namespace(input_array_api):
+                input_array_api_device = data.device
+                result = _asarray(result, input_array_api, device=input_array_api_device)
+        return result
+
+    return wrapper_impl

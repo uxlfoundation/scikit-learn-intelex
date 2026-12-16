@@ -29,7 +29,7 @@ permissions: read-all
 
 jobs:
   build-docs:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       pages: write
@@ -42,14 +42,14 @@ jobs:
       
     steps:
     - name: Checkout Repository
-      uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0  # Ensures all tags are fetched
 
     - name: Set Up Python
-      uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: "3.11"
+        python-version: "3.13"
 
     - name: Install System Dependencies
       run: sudo apt-get update && sudo apt-get install -y clang-format pandoc
@@ -83,7 +83,7 @@ jobs:
         git branch
     - name: Install Python Dependencies
       run: |
-        pip install daal-devel impi-devel
+        pip install dal-devel impi-devel
         pip install -r dependencies-dev
         pip install -r requirements-doc.txt
     - name: Build daal4py/sklearnex
@@ -97,19 +97,33 @@ jobs:
         cd doc
         ./build-doc.sh --gh-pages
 
+        # A manually selected tag may predate the exporter.
+        html_dir="_build/scikit-learn-intelex/$SHORT_DOC_VERSION"
+        if [[ ! -f "$html_dir/index.md" ]]; then
+          markdown_dir=$(mktemp -d "$RUNNER_TEMP/markdown-docs.XXXXXXXX")
+          cp -a "$html_dir/." "$markdown_dir/"
+          if git show "$GITHUB_SHA:doc/export_markdown.py" > "$RUNNER_TEMP/export_markdown.py" &&
+             python "$RUNNER_TEMP/export_markdown.py" "$markdown_dir"; then
+            rsync -a "$markdown_dir/" "$html_dir/"
+          else
+            echo "::warning::Markdown export failed for $DOC_VERSION. Publishing HTML only."
+          fi
+          rm -rf "$markdown_dir"
+        fi
+
     - name: Setup Pages
-      uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
     - name: Prepare Documentation for Deployment
       run: |
-        chmod +x .github/scripts/doc_release.sh
-        ./.github/scripts/doc_release.sh
+        git show "$GITHUB_SHA:.github/scripts/doc_release.sh" > "$RUNNER_TEMP/doc_release.sh"
+        bash "$RUNNER_TEMP/doc_release.sh"
 
     - name: Upload artifact for GitHub Pages
-      uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+      uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
       with:
         path: ${{ env.TEMP_DOC_FOLDER }}
 
     - name: Deploy to GitHub Pages
       id: deployment
-      uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+      uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

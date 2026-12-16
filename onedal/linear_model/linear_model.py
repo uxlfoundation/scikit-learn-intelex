@@ -18,14 +18,11 @@ from abc import ABCMeta, abstractmethod
 
 import numpy as np
 
-from daal4py.sklearn._utils import daal_check_version
-
 from .._device_offload import supports_queue
 from ..common._backend import bind_default_backend
 from ..common._estimator_checks import _check_is_fitted
 from ..common.hyperparameters import get_hyperparameters
 from ..datatypes import from_table, to_table
-from ..utils import _sycl_queue_manager as QM
 from ..utils.validation import _check_n_features, _num_features
 
 
@@ -39,6 +36,15 @@ class BaseLinearRegression(metaclass=ABCMeta):
         self.algorithm = algorithm
         self._onedal_model = None
 
+    def __getstate__(self):
+        out = self.__dict__.copy()
+        if "_onedal_model" in out:
+            # Note: this is not recreated in a deserializer because it needs access
+            # to the 'xp' (namespace), which is obtained from sklearn utils that
+            # are not meant to be imported in the onedal module.
+            del out["_onedal_model"]
+        return out
+
     @bind_default_backend("linear_model.regression")
     def train(self, *args, **kwargs): ...
 
@@ -49,47 +55,58 @@ class BaseLinearRegression(metaclass=ABCMeta):
     @bind_default_backend("linear_model.regression")
     def model(self): ...
 
-    def _get_onedal_params(self, dtype):
+    # Note: 'alpha' is not needed for predictions. Scikit-learn might
+    # have arrays as 'alpha' when fallbacks happen, so this allows to
+    # fill that 'alpha' slot with something else just to predict.
+    def _get_onedal_params(self, dtype, override_alpha=False):
         intercept = "intercept|" if self.fit_intercept else ""
-        params = {
+        return {
             "fptype": dtype,
             "method": self.algorithm,
             "intercept": self.fit_intercept,
             "result_option": (intercept + "coefficients"),
+            "alpha": self.alpha if not override_alpha else 1.0,
         }
-        if daal_check_version((2024, "P", 600)):
-            params["alpha"] = self.alpha
 
-        return params
-
-    def _create_model(self):
+    def _create_model(self, coef_, intercept_, xp) -> None:
         model = self.model()
 
-        # force dtype and shape for all supported estimators to numpy
-
-        if np.isscalar(self.coef_):
-            coef = np.asarray(self.coef_).reshape(1, 1)
+        dim0 = coef_.shape[0] if len(coef_.shape) > 1 else 1
+        if dim0 == 1:
+            coef_ = xp.reshape(coef_, (1, -1))
+        fit_intercept = self.fit_intercept
+        if not fit_intercept:
+            if isinstance(intercept_, (float, int)):
+                fit_intercept = intercept_ != 0
+            else:
+                fit_intercept = xp.any(xp.reshape(intercept_, (-1,)) != 0)
+        if fit_intercept:
+            self.fit_intercept = True
+            intercept_ = xp.reshape(intercept_, (dim0, -1))
+            if xp is np:
+                # workaround for numpy<2
+                packed_coefficients = xp.concatenate([intercept_, coef_], axis=1)
+            else:
+                packed_coefficients = xp.concat([intercept_, coef_], axis=1)
         else:
-            # generalized atleast_2d for numpy and array_api inputs
-            # if an empty array, will fail for a multitude of reasons
-            coef = from_table(
-                to_table(self.coef_[None] if self.coef_.ndim == 1 else self.coef_)
-            )
-        if np.isscalar(self.intercept_):
-            intercept = np.asarray(self.intercept_).reshape(1, 1)
-        else:
-            intercept = from_table(to_table(self.intercept_))
+            if hasattr(coef_, "device"):
+                packed_coefficients = xp.zeros(
+                    (dim0, coef_.shape[1] + 1), device=coef_.device, dtype=coef_.dtype
+                )
+            else:
+                # Note: on numpy<2, these objects and functions do not have
+                # the 'device' attribute/argument.
+                packed_coefficients = xp.zeros(
+                    (dim0, coef_.shape[1] + 1), dtype=coef_.dtype
+                )
+            packed_coefficients[:, 1:] = coef_
 
-        # will do automatic dtype promotion based on the two datatypes
-        packed_coefficients = np.concatenate((intercept, coef), axis=1)
-
-        model.packed_coefficients = to_table(
-            packed_coefficients, queue=QM.get_global_queue()
+        model.packed_coefficients = to_table(packed_coefficients)
+        self.coef_, self.intercept_ = (
+            packed_coefficients[:, 1:],
+            packed_coefficients[:, 0],
         )
-
         self._onedal_model = model
-
-        return model
 
     @supports_queue
     def fit(self, X, y, queue=None):
@@ -157,11 +174,8 @@ class BaseLinearRegression(metaclass=ABCMeta):
 
         _check_n_features(self, X, False)
 
-        if self._onedal_model is None:
-            self._onedal_model = self._create_model()
-
         X_table = to_table(X, queue=queue)
-        params = self._get_onedal_params(X_table.dtype)
+        params = self._get_onedal_params(X_table.dtype, override_alpha=True)
         result = self.infer(params, self._onedal_model, X_table)
         y = from_table(result.responses, like=X)
 

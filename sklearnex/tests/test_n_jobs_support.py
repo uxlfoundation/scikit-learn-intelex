@@ -24,7 +24,18 @@ from sklearn.datasets import make_classification
 from sklearn.exceptions import NotFittedError
 from threadpoolctl import threadpool_info
 
+<<<<<<< HEAD
 from sklearnex.tests.utils import PATCHED_MODELS, SPECIAL_INSTANCES, call_method
+=======
+from sklearnex.tests.utils import (
+    PATCHED_MODELS,
+    PREVIEW_ENABLED,
+    SPECIAL_INSTANCES,
+    call_method,
+    gen_dataset,
+    gen_models_info,
+)
+>>>>>>> upstream/main
 
 _X, _Y = make_classification(n_samples=40, n_features=4, random_state=42)
 
@@ -69,6 +80,17 @@ def test_n_jobs_method_decoration(estimator):
 @pytest.mark.parametrize("estimator", {**PATCHED_MODELS, **SPECIAL_INSTANCES}.keys())
 @pytest.mark.parametrize("n_jobs", [None, -1, 1, 2])
 def test_n_jobs_support(estimator, n_jobs, caplog):
+
+    if estimator == "DummyRegressor":
+        pytest.skip("default parameters fall back to sklearn")
+
+    if (
+        (estimator == "LogisticRegression(solver='newton-cg')")
+        or (hasattr(estimator, "solver") and estimator.solver == "newton-cg")
+    ) and not PREVIEW_ENABLED:
+        pytest.skip("Functionality in preview mode")
+    if estimator == "EmpiricalCovariance":
+        pytest.skip("Involves fallback to scikit-learn")
 
     est = _get_estimator_instance(estimator)
     caplog.set_level(logging.DEBUG, logger="sklearnex")

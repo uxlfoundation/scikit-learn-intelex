@@ -38,7 +38,7 @@ import sys
 
 # -- Project information -----------------------------------------------------
 
-project = "Extension for Scikit-learn*"
+project = "Extension for scikit-learn*"
 copyright = "oneDAL project"
 author = "oneDAL project"
 
@@ -65,6 +65,7 @@ extensions = [
     "sphinx.ext.autodoc",
     "nbsphinx",
     "sphinx_tabs.tabs",
+    "sphinx_togglebutton",
     "notfound.extension",
     "sphinx_design",
     "sphinx_copybutton",
@@ -75,15 +76,18 @@ extensions = [
 intersphinx_mapping = {
     "sklearn": ("https://scikit-learn.org/stable/", None),
     "dpctl": ("https://intelpython.github.io/dpctl/latest", None),
-    "mpi4py": ("https://mpi4py.readthedocs.io/en/stable/", None),
+    "dpnp": ("https://intelpython.github.io/dpnp", None),
+    # TODO: switch this link to 'stable' once it includes $MPI4PY_MPILIB
+    "mpi4py": ("https://mpi4py.readthedocs.io/en/latest/", None),
     "xgboost": ("https://xgboost.readthedocs.io/en/stable/", None),
+    "onedal": ("https://uxlfoundation.github.io/oneDAL/", None),
     # from scikit-learn, in case some object in sklearnex points to them:
     # https://github.com/scikit-learn/scikit-learn/blob/main/doc/conf.py
     "python": ("https://docs.python.org/{.major}".format(sys.version_info), None),
     "numpy": ("https://numpy.org/doc/stable", None),
     "scipy": ("https://docs.scipy.org/doc/scipy/", None),
     "matplotlib": ("https://matplotlib.org/stable/", None),
-    "pandas": ("https://pandas.pydata.org/pandas-docs/stable/", None),
+    "pandas": ("https://pandas.pydata.org/docs/", None),
     "joblib": ("https://joblib.readthedocs.io/en/latest/", None),
     "seaborn": ("https://seaborn.pydata.org/", None),
     "skops": ("https://skops.readthedocs.io/en/stable/", None),
@@ -126,7 +130,7 @@ pygments_style = "sphinx"
 # substitutions
 
 rst_prolog = """
-.. |sklearnex| replace:: Extension for Scikit-learn*
+.. |sklearnex| replace:: Extension for scikit-learn*
 .. |onedal| replace:: oneAPI Data Analytics Library
 """
 
@@ -212,7 +216,7 @@ latex_documents = [
     (
         master_doc,
         "scikit-learn-intelex.tex",
-        "Extension for Scikit-learn* Documentation",
+        "Extension for scikit-learn* Documentation",
         "Intel",
         "manual",
     ),
@@ -227,7 +231,7 @@ man_pages = [
     (
         master_doc,
         "scikit-learn-intelex",
-        "Extension for Scikit-learn* Documentation",
+        "Extension for scikit-learn* Documentation",
         [author],
         1,
     )
@@ -243,10 +247,10 @@ texinfo_documents = [
     (
         master_doc,
         "scikit-learn-intelex",
-        "Extension for Scikit-learn* Documentation",
+        "Extension for scikit-learn* Documentation",
         author,
         "scikit-learn-intelex",
-        "Extension for Scikit-learn speeds up scikit-learn "
+        "Extension for scikit-learn speeds up scikit-learn "
         "beyond by providing drop-in patching.",
         "Miscellaneous",
     ),
@@ -269,6 +273,10 @@ notfound_urls_prefix = "/scikit-learn-intelex/"
 linkcheck_ignore = [
     re.compile(r"https://github\.com/.+"),  # Avoid rate error
     re.compile(r"https://.*intel\.com/.+"),  # Avoid permission error
+    re.compile(r"https://medium\.com/.*"),  # Avoid Medium paywall/rate limit
+    re.compile(r"https://wiki\.archlinux\.org/.*"),  # Avoid Arch Wiki limit
+    re.compile(r"https://w*\.contributor-covenant.org"),  # Times out very frequently
+    re.compile(r"https://en\.wikipedia\.org.+"),  # Avoid rate error
 ]
 
 # Speed up link-check and fail faster

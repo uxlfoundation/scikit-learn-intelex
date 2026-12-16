@@ -19,34 +19,16 @@ import os
 import re
 import sys
 import warnings
-from abc import ABC
-
-import sklearn
 
 from daal4py.sklearn._utils import (
     PatchingConditionsChain as daal4py_PatchingConditionsChain,
 )
-from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
 from onedal.common.hyperparameters import (
     get_hyperparameters as onedal_get_hyperparameters,
 )
 from onedal.common.hyperparameters import (
     reset_hyperparameters as onedal_reset_hyperparameters,
 )
-
-# Not an ideal solution, but this allows for access to the outputs of older
-# sklearnex tag dictionaries in a way similar to the sklearn >=1.6 tag
-# dataclasses via duck-typing. At some point this must be removed for direct
-# use of get_tags in all circumstances, dictated by sklearn support. This is
-# implemented in a way to minimally impact performance.
-
-
-if sklearn_check_version("1.6"):
-    from sklearn.utils import get_tags
-else:
-    from sklearn.base import BaseEstimator
-
-    get_tags = lambda obj: type("Tags", (), BaseEstimator._get_tags(obj))
 
 
 class PatchingConditionsChain(daal4py_PatchingConditionsChain):
@@ -120,10 +102,6 @@ def get_patch_message(s, queue=None, transferred_to_host=True):
     return message
 
 
-def get_sklearnex_version(rule):
-    return daal_check_version(rule)
-
-
 def register_hyperparameters(hyperparameters_map):
     """Decorator for hyperparameters support in estimator class.
 
@@ -161,10 +139,6 @@ def register_hyperparameters(hyperparameters_map):
             """Like a @staticmethod, but additionally raises a Warning when called on an instance."""
 
             def __get__(self, instance, _):
-                if instance is not None:
-                    warnings.warn(
-                        "Hyperparameters are static variables and can not be modified per instance."
-                    )
                 return self.get_hyperparameters
 
             def get_hyperparameters(self, op):
@@ -176,10 +150,6 @@ def register_hyperparameters(hyperparameters_map):
             """Like a @staticmethod, but additionally raises a Warning when called on an instance."""
 
             def __get__(self, instance, _):
-                if instance is not None:
-                    warnings.warn(
-                        "Hyperparameters are static variables and can not be modified per instance."
-                    )
                 return self.reset_hyperparameters
 
             def reset_hyperparameters(self, op):
@@ -194,7 +164,7 @@ def register_hyperparameters(hyperparameters_map):
     return decorator
 
 
-def _add_inc_serialization_note(class_docstrings: str) -> str:
+def _add_inc_serialization_note(class_docstrings: str, plural: bool = False) -> str:
     """Adds a small note note about serialization for extension estimators that are incremental.
     The class docstrings should leave a placeholder '%incremental_serialization_note%' inside
     their docstrings, which will be replaced by this note.
@@ -202,8 +172,8 @@ def _add_inc_serialization_note(class_docstrings: str) -> str:
     # In python versions >=3.13, leading whitespace in docstrings defined through
     # static strings (but **not through other ways**) is automatically removed
     # from the final docstrings, while in earlier versions is kept.
-    inc_serialization_note = """Note
-----
+    inc_serialization_note = f"""Note{'s' if plural else ''}
+----{'-' if plural else ''}
 Serializing instances of this class will trigger a forced finalization of calculations
 when the inputs are in a sycl queue or when using GPUs. Since (internal method)
 finalize_fit can't be dispatched without directly provided queue and the dispatching

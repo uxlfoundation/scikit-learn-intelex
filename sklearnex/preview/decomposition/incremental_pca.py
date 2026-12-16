@@ -14,25 +14,24 @@
 # limitations under the License.
 # ===============================================================================
 
-import numpy as np
-import scipy.sparse as sp
 from sklearn.decomposition import IncrementalPCA as _sklearn_IncrementalPCA
 from sklearn.utils import check_array, gen_batches
+from sklearn.utils._array_api import get_namespace
+from sklearn.utils._param_validation import StrOptions
 from sklearn.utils.validation import check_is_fitted
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
-from daal4py.sklearn._utils import sklearn_check_version
+from daal4py.sklearn._utils import is_sparse, sklearn_check_version
 from onedal.decomposition import IncrementalPCA as onedal_IncrementalPCA
 
-from ..._config import get_config
 from ..._device_offload import dispatch, wrap_output_data
 from ..._utils import PatchingConditionsChain, _add_inc_serialization_note
 from ...base import oneDALEstimator
-from ...utils._array_api import enable_array_api, get_namespace
+from ...utils._array_api import enable_array_api
 from ...utils.validation import validate_data
 
-if sklearn_check_version("1.2"):
-    from sklearn.utils._param_validation import StrOptions
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import check_same_namespace
 
 
 @enable_array_api
@@ -42,11 +41,10 @@ if sklearn_check_version("1.2"):
 class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
     __doc__ = _sklearn_IncrementalPCA.__doc__
 
-    if sklearn_check_version("1.2"):
-        _parameter_constraints: dict = {
-            **_sklearn_IncrementalPCA._parameter_constraints,
-            "svd_solver": [StrOptions({"auto", "covariance_eigh", "onedal_svd"})],
-        }
+    _parameter_constraints: dict = {
+        **_sklearn_IncrementalPCA._parameter_constraints,
+        "svd_solver": [StrOptions({"covariance_eigh", "full"})],
+    }
 
     def __init__(
         self,
@@ -55,14 +53,14 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         whiten=False,
         copy=True,
         batch_size=None,
-        svd_solver="auto",
+        svd_solver="covariance_eigh",
     ):
         super().__init__(
             n_components=n_components, whiten=whiten, copy=copy, batch_size=batch_size
         )
         self.svd_solver = svd_solver
         self._need_to_finalize = False
-        # Note: use of the onedal_svd solver will cause partial result to grow proportionally
+        # Note: use of the 'full' (svd-based) solver will cause partial result to grow proportionally
         # to the input data and for that reason is not the default, which is contrary
         # to the scikit-learn implementation.
 
@@ -82,18 +80,11 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
                 "more rows than columns for IncrementalPCA "
                 "processing" % (self.n_components, n_features)
             )
-        elif n_components > n_samples and (
-            not sklearn_check_version("1.6") or first_pass
-        ):
+        elif n_components > n_samples and first_pass:
             raise ValueError(
                 "n_components=%r must be less or equal to "
                 "the batch number of samples "
-                "%d" % (self.n_components, n_samples)
-                + (
-                    " for the first partial_fit call."
-                    if sklearn_check_version("1.6")
-                    else ""
-                )
+                "%d for the first partial_fit call." % (self.n_components, n_samples)
             )
         else:
             self._n_components_ = n_components
@@ -132,9 +123,10 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         # does not batch out data like sklearn's ``IncrementalPCA.transform``
         if self._need_to_finalize:
             self._onedal_finalize_fit()
-        if not get_config()["use_raw_input"]:
-            xp, _ = get_namespace(X)
-            X = validate_data(self, X, dtype=[xp.float64, xp.float32], reset=False)
+        if sklearn_check_version("1.9"):
+            check_same_namespace(X, self, attribute="components_", method="transform")
+        xp, _ = get_namespace(X)
+        X = validate_data(self, X, dtype=[xp.float64, xp.float32], reset=False)
         return self._onedal_estimator.predict(X, queue=queue)
 
     def _onedal_fit_transform(self, X, queue=None):
@@ -147,13 +139,12 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
             self._components_ = None
 
         if check_input:
-            if not get_config()["use_raw_input"]:
-                xp, _ = get_namespace(X)
-                X = validate_data(
-                    self, X, dtype=[xp.float64, xp.float32], reset=first_pass
+            if not first_pass and sklearn_check_version("1.9"):
+                check_same_namespace(
+                    X, self, attribute="components_", method="partial_fit"
                 )
-            else:
-                self.n_features_in_ = X.shape[1]
+            xp, _ = get_namespace(X)
+            X = validate_data(self, X, dtype=[xp.float64, xp.float32], reset=first_pass)
 
         n_samples, n_features = X.shape
 
@@ -167,7 +158,7 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         onedal_params = {
             "n_components": self._n_components_,
             "whiten": self.whiten,
-            "method": "svd" if self.svd_solver == "onedal_svd" else "cov",
+            "method": "svd" if self.svd_solver == "full" else "cov",
         }
 
         if not hasattr(self, "_onedal_estimator"):
@@ -194,11 +185,15 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
 
         # set other attributes
         self.singular_values_ = self._onedal_estimator.singular_values_
-        # NOTE: This covers up a numerical accuracy issue in oneDAL online PCA which
-        # can yield NaN values for singular values. Replace in place using array API
-        self.singular_values_[...] = xp.where(
-            xp.isnan(self.singular_values_), 0, self.singular_values_
+        # NOTE: This covers up a numerical accuracy issue in oneDAL online PCA.
+        # It is not updated in-place here because the array can be read-only.
+        self.singular_values_ = xp.where(
+            xp.isnan(self.singular_values_),
+            xp.zeros_like(self.singular_values_),
+            self.singular_values_,
         )
+
+        self._onedal_estimator.singular_values_ = self.singular_values_
         self.explained_variance_ratio_ = self._onedal_estimator.explained_variance_ratio_
         self.var_ = self._onedal_estimator.var_
 
@@ -213,13 +208,9 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         # Taken from sklearn for conformance purposes
         self.components_ = None
 
-        if not get_config()["use_raw_input"]:
-            if sklearn_check_version("1.2"):
-                self._validate_params()
-            xp, _ = get_namespace(X)
-            X = validate_data(self, X, dtype=[xp.float64, xp.float32], copy=self.copy)
-        else:
-            self.n_features_in_ = X.shape[1]
+        self._validate_params()
+        xp, _ = get_namespace(X)
+        X = validate_data(self, X, dtype=[xp.float64, xp.float32], copy=self.copy)
 
         n_samples, n_features = X.shape
 
@@ -236,7 +227,7 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
             n_samples, self.batch_size_, min_batch_size=self.n_components or 0
         ):
             X_batch = X[batch, ...]
-            self._onedal_partial_fit(X_batch, queue=queue)
+            self._onedal_partial_fit(X_batch, queue=queue, check_input=False)
 
         self._onedal_finalize_fit()
 
@@ -249,12 +240,12 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         X = data[0]
         if "fit" in method_name:
             patching_status.and_conditions(
-                [(not sp.issparse(X), "Sparse input is not supported")]
+                [(not is_sparse(X), "Sparse input is not supported")]
             )
         else:
             patching_status.and_conditions(
                 [
-                    (not sp.issparse(X), "Sparse input is not supported"),
+                    (not is_sparse(X), "Sparse input is not supported"),
                     (hasattr(self, "_onedal_estimator"), "oneDAL model was not trained"),
                 ]
             )
@@ -264,26 +255,26 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         patching_status = PatchingConditionsChain(
             f"sklearn.decomposition.{self.__class__.__name__}.{method_name}"
         )
-        # onedal_svd doesn't exist for GPU
+        # SVD solver doesn't exist for GPU
         X = data[0]
         if "fit" in method_name:
             patching_status.and_conditions(
                 [
-                    (not sp.issparse(X), "Sparse input is not supported"),
-                    (self.svd_solver != "onedal_svd", "onedal_svd not supported on GPU"),
+                    (not is_sparse(X), "Sparse input is not supported"),
+                    (self.svd_solver != "full", "SVD not supported on GPU"),
                 ]
             )
         else:
             patching_status.and_conditions(
                 [
-                    (not sp.issparse(X), "Sparse input is not supported"),
+                    (not is_sparse(X), "Sparse input is not supported"),
                     (hasattr(self, "_onedal_estimator"), "oneDAL model was not trained"),
                 ]
             )
         return patching_status
 
     def partial_fit(self, X, y=None, check_input=True):
-        if sklearn_check_version("1.2") and check_input:
+        if check_input:
             self._validate_params()
 
         dispatch(
@@ -299,8 +290,7 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
         return self
 
     def fit(self, X, y=None):
-        if sklearn_check_version("1.2"):
-            self._validate_params()
+        self._validate_params()
 
         dispatch(
             self,
@@ -328,8 +318,7 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
 
     @wrap_output_data
     def fit_transform(self, X, y=None, **fit_params):
-        if sklearn_check_version("1.2"):
-            self._validate_params()
+        self._validate_params()
         return dispatch(
             self,
             "fit_transform",

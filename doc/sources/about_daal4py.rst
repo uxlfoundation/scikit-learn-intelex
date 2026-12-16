@@ -26,13 +26,13 @@ over the |onedal|. It has been deprecated in favor of the newer ``sklearnex`` mo
 same package, which offers a more idiomatic and higher-level interface for calling accelerated
 routines from the |onedal| in Python.
 
-Internally, ``daal4py`` is a Python wrapper over the `now-deprecated "DAAL" interface <https://uxlfoundation.github.io/oneDAL/index.html#oneapi-vs-daal>`__
+Internally, ``daal4py`` is a Python wrapper over the :ref:`legacy CPU-only "DAAL" interface <onedal:oneapi_vs_daal>`
 of the |onedal|, while ``sklearnex`` is a module built atop of the "oneAPI" interface, offering
 DPC-based features such as :ref:`GPU support <oneapi_gpu>`.
 
 There is a large degree of overlap in the functionalities offered between the two modules
 ``daal4py`` and ``sklearnex`` - module ``sklearnex`` should be preferred whenever possible,
-either by using it directly or through the :ref:`patching mechanism <patching>` - but ``daal4py``
+either by using it directly or through the :doc:`patching mechanism <patching>` - but ``daal4py``
 exposes some additional functionalities from the |onedal| that ``sklearnex`` doesn't:
 
 - :ref:`Algorithms that are outside the scope of scikit-learn <non_sklearn_d4p>`.
@@ -150,7 +150,6 @@ List of algorithms in ``daal4py`` supporting streaming mode:
 - :obj:`SVD <daal4py.svd>`
 - :obj:`Linear Regression <daal4py.linear_regression_training>`
 - :obj:`Ridge Regression <daal4py.ridge_regression_training>`
-- :obj:`Multinomial Naive Bayes <daal4py.multinomial_naive_bayes_training>`
 - :obj:`Moments of Low Order <daal4py.low_order_moments>`
 - :obj:`Covariance <daal4py.covariance>`
 - :obj:`QR decomposition <daal4py.qr>`
@@ -161,7 +160,9 @@ Distributed mode
 Many algorithms in ``daal4py`` accept an argument ``distributed=True``, which allows
 running computations in a distributed compute nodes using the MPI framework.
 
-See the section :ref:`distributed_daal4py` for more details.
+See the section :ref:`distributed_daal4py` for more details, including how MPI
+initialization and finalization are shared with libraries such as |mpi4py|, and how
+environment variable ``D4P_TRANSCEIVER`` selects the communication backend.
 
 Documentation
 *************

@@ -14,14 +14,8 @@
 # limitations under the License.
 # ==============================================================================
 
-from daal4py.sklearn._utils import daal_check_version
-
 from .dbscan import DBSCAN
-from .kmeans import KMeans, k_means
+from .kmeans import KMeans
+from .kmeans_init import KMeansInit, kmeans_plusplus
 
-__all__ = ["DBSCAN", "KMeans", "k_means"]
-
-if daal_check_version((2023, "P", 200)):
-    from .kmeans_init import KMeansInit, kmeans_plusplus
-
-    __all__ += ["KMeansInit", "kmeans_plusplus"]
+__all__ = ["DBSCAN", "KMeans", "KMeansInit", "kmeans_plusplus"]

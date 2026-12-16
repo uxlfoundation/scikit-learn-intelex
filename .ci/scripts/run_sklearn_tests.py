@@ -14,12 +14,14 @@
 # limitations under the License.
 # ===============================================================================
 
+import os
+
+os.environ["SCIPY_ARRAY_API"] = "1"
 from sklearnex import patch_sklearn
 
 patch_sklearn()
 
 import argparse
-import os
 import sys
 
 import pytest
@@ -37,13 +39,12 @@ if __name__ == "__main__":
     )
     args, extra_args = parser.parse_known_args()
 
-    sklearn_file_dir = os.path.dirname(sklearn.__file__)
+    # Normalize path casing for Windows py3.10 + pytest 8+ compatibility
+    sklearn_file_dir = os.path.realpath(os.path.dirname(sklearn.__file__))
     os.chdir(sklearn_file_dir)
 
     if os.environ["SELECTED_TESTS"] == "all":
         os.environ["SELECTED_TESTS"] = ""
-
-    os.environ["SCIPY_ARRAY_API"] = "1"
 
     pytest_args = (
         f"--rootdir={sklearn_file_dir} "

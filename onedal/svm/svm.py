@@ -14,58 +14,41 @@
 # limitations under the License.
 # ==============================================================================
 
-from abc import ABCMeta, abstractmethod
-from enum import Enum
+from abc import ABC, abstractmethod
+from math import sqrt
 
 import numpy as np
 from scipy import sparse as sp
 
-from onedal._device_offload import supports_queue
-from onedal.common._backend import bind_default_backend
-from onedal.utils import _sycl_queue_manager as QM
+from daal4py.sklearn._utils import is_sparse
 
+from .._device_offload import supports_queue
+from ..common._backend import bind_default_backend
 from ..common._estimator_checks import _check_is_fitted
-from ..common._mixin import ClassifierMixin, RegressorMixin
 from ..datatypes import from_table, to_table
-from ..utils.validation import (
-    _check_array,
-    _check_n_features,
-    _check_X_y,
-    _column_or_1d,
-    _validate_targets,
-)
+from ..utils.validation import _is_csr
+
+_csr_array = sp.csr_array if hasattr(sp, "csr_array") else sp.csr_matrix
 
 
-class SVMtype(Enum):
-    c_svc = 0
-    epsilon_svr = 1
-    nu_svc = 2
-    nu_svr = 3
+class BaseSVM(ABC):
 
-
-class BaseSVM(metaclass=ABCMeta):
-    @abstractmethod
     def __init__(
         self,
-        C,
+        C,  # Depending on the child class, C, nu, and/or epsilon are not used
         nu,
         epsilon,
         kernel="rbf",
         *,
-        degree,
-        gamma,
-        coef0,
-        tol,
-        shrinking,
-        cache_size,
-        max_iter,
-        tau,
-        class_weight,
-        decision_function_shape,
-        break_ties,
-        algorithm,
-        svm_type=None,
-        **kwargs,
+        degree=3,
+        gamma=None,
+        coef0=0.0,
+        tol=1e-3,
+        shrinking=True,
+        cache_size=200.0,
+        max_iter=-1,
+        tau=1e-12,
+        algorithm="thunder",
     ):
         self.C = C
         self.nu = nu
@@ -79,11 +62,8 @@ class BaseSVM(metaclass=ABCMeta):
         self.cache_size = cache_size
         self.max_iter = max_iter
         self.tau = tau
-        self.class_weight = class_weight
-        self.decision_function_shape = decision_function_shape
-        self.break_ties = break_ties
         self.algorithm = algorithm
-        self.svm_type = svm_type
+        self._onedal_model = None
 
     @abstractmethod
     def train(self, *args, **kwargs): ...
@@ -91,258 +71,134 @@ class BaseSVM(metaclass=ABCMeta):
     @abstractmethod
     def infer(self, *args, **kwargs): ...
 
-    def _validate_targets(self, y, dtype):
-        self.class_weight_ = None
-        self.classes_ = None
-        return _column_or_1d(y, warn=True).astype(dtype, copy=False)
-
-    def _get_onedal_params(self, data):
+    def _get_onedal_params(self, X):
         max_iter = 10000 if self.max_iter == -1 else self.max_iter
-        # TODO: remove this workaround
-        # when oneDAL SVM starts support of 'n_iterations' result
-        self.n_iter_ = 1 if max_iter < 1 else max_iter
-        class_count = 0 if self.classes_ is None else len(self.classes_)
+        # if gamma is not given as a value, use sklearn's "auto"
+        gamma = 1 / X.shape[1] if self.gamma is None else self.gamma
         return {
-            "fptype": data.dtype,
-            "method": self.algorithm,
-            "kernel": self.kernel,
+            "fptype": X.dtype,
             "c": self.C,
             "nu": self.nu,
             "epsilon": self.epsilon,
-            "class_count": class_count,
-            "accuracy_threshold": self.tol,
-            "max_iteration_count": int(max_iter),
-            "scale": self._scale_,
-            "sigma": self._sigma_,
-            "shift": self.coef0,
+            "kernel": self.kernel,
             "degree": self.degree,
-            "tau": self.tau,
+            "shift": self.coef0 if self.kernel != "linear" else 0.0,
+            "scale": gamma if self.kernel != "linear" else 1.0,
+            "sigma": sqrt(0.5 / gamma) if self.kernel != "linear" else 1.0,
+            "accuracy_threshold": self.tol,
             "shrinking": self.shrinking,
             "cache_size": self.cache_size,
+            "max_iteration_count": int(max_iter),
+            "tau": self.tau,
+            "method": self.algorithm,
+            "class_count": self.class_count_,
         }
 
-    def _fit(self, X, y, sample_weight):
-        if hasattr(self, "decision_function_shape"):
-            if self.decision_function_shape not in ("ovr", "ovo", None):
-                raise ValueError(
-                    f"decision_function_shape must be either 'ovr' or 'ovo', "
-                    f"got {self.decision_function_shape}."
-                )
+    @supports_queue
+    def fit(self, X, y, sample_weight=None, class_count=0, queue=None):
+        # oneDAL expects that the user has a priori knowledge of the y data
+        # and has placed them in a oneDAL-acceptable format, most important
+        # for this is the number of classes.
+        self.class_count_ = class_count
 
-        X, y = _check_X_y(
-            X,
-            y,
-            dtype=[np.float64, np.float32],
-            force_all_finite=True,
-            accept_sparse="csr",
-        )
-        y = self._validate_targets(y, X.dtype)
-        if sample_weight is not None and len(sample_weight) > 0:
-            sample_weight = _check_array(
-                sample_weight,
-                accept_sparse=False,
-                ensure_2d=False,
-                dtype=X.dtype,
-                order="C",
-            )
-        elif self.class_weight is not None:
-            sample_weight = np.ones(X.shape[0], dtype=X.dtype)
+        data = (X, y) if sample_weight is None else (X, y, sample_weight)
 
-        if sample_weight is not None:
-            if self.class_weight_ is not None:
-                for i, v in enumerate(self.class_weight_):
-                    sample_weight[y == i] *= v
-            data = (X, y, sample_weight)
-        else:
-            data = (X, y)
-        self._sparse = sp.issparse(X)
+        self._sparse = is_sparse(X)
 
-        if self.kernel == "linear":
-            self._scale_, self._sigma_ = 1.0, 1.0
-            self.coef0 = 0.0
-        else:
-            if isinstance(self.gamma, str):
-                if self.gamma == "scale":
-                    if sp.issparse(X):
-                        # var = E[X^2] - E[X]^2
-                        X_sc = (X.multiply(X)).mean() - (X.mean()) ** 2
-                    else:
-                        X_sc = X.var()
-                    _gamma = 1.0 / (X.shape[1] * X_sc) if X_sc != 0 else 1.0
-                elif self.gamma == "auto":
-                    _gamma = 1.0 / X.shape[1]
-                else:
-                    raise ValueError(
-                        f"When 'gamma' is a string, it should be either 'scale' or 'auto'. Got '{self.gamma}' instead."
-                    )
-            else:
-                _gamma = self.gamma
-            self._scale_, self._sigma_ = _gamma, np.sqrt(0.5 / _gamma)
-
-        data = to_table(*data, queue=QM.get_global_queue())
-        params = self._get_onedal_params(data[0])
-        result = self.train(params, *data)
+        data_t = to_table(*data, queue=queue)
+        params = self._get_onedal_params(data_t[0])
+        result = self.train(params, *data_t)
 
         if self._sparse:
-            self.dual_coef_ = sp.csr_matrix(from_table(result.coeffs).T)
-            self.support_vectors_ = sp.csr_matrix(from_table(result.support_vectors))
+            # Note: the coefficients from oneDAL come as dense, but
+            # scikit-learn stores them as sparse, hence the conversion
+            self.dual_coef_ = _csr_array(from_table(result.coeffs).T)
+            if result.support_vectors.shape[0]:
+                self.support_vectors_ = _csr_array(
+                    from_table(result.support_vectors),
+                    shape=(
+                        result.support_vectors.shape[0],
+                        result.support_vectors.shape[1],
+                    ),
+                )
+            else:
+                # In this case, oneDAL might either error out or output a
+                # matrix with shape (0,0). If this changes in the future
+                # once empty support vectors are handled better, this
+                # condition can be removed
+                self.support_vectors_ = _csr_array(np.empty((0, X.shape[1])))
         else:
-            self.dual_coef_ = from_table(result.coeffs).T
-            self.support_vectors_ = from_table(result.support_vectors)
+            self.dual_coef_ = from_table(result.coeffs, like=X).T
+            self.support_vectors_ = from_table(result.support_vectors, like=X)
 
-        self.intercept_ = from_table(result.biases).ravel()
-        self.support_ = from_table(result.support_indices).ravel().astype("int")
-        self.n_features_in_ = X.shape[1]
-        self.shape_fit_ = X.shape
+        bias = from_table(result.biases, like=X)
+        # use indexing tricks to also handle 2-d empty array-like objects
+        self.intercept_ = bias[:, 0] if bias.shape[0] else bias[bias != bias]
 
-        if getattr(self, "classes_", None) is not None:
-            indices = y.take(self.support_, axis=0)
-            self._n_support = np.array(
-                [np.sum(indices == i) for i, _ in enumerate(self.classes_)]
-            )
-        self._gamma = self._scale_
+        support = from_table(result.support_indices, like=X)
+        self.support_ = support[:, 0] if support.shape[0] else support[support != support]
+
+        if hasattr(result, "iteration_counts") and result.iteration_counts.shape[0]:
+            self.n_iter_ = from_table(result.iteration_counts, like=X)
+        else:
+            max_iter = 10000 if self.max_iter == -1 else self.max_iter
+            self.n_iter_ = max(1, max_iter)
 
         self._onedal_model = result.model
         return self
 
-    def _create_model(self):
+    def _create_model(self, support_vectors_, dual_coef_, intercept_):
         m = self.model()
 
-        m.support_vectors = to_table(self.support_vectors_)
-        m.coeffs = to_table(self.dual_coef_.T)
-        m.biases = to_table(self.intercept_)
+        self.support_vectors_ = support_vectors_
+        self.dual_coef_ = dual_coef_
+        self.intercept_ = intercept_
+        self._sparse = is_sparse(support_vectors_)
+        self.class_count_ = dual_coef_.shape[0] + 1
 
-        if self.svm_type is SVMtype.c_svc or self.svm_type is SVMtype.nu_svc:
-            m.first_class_response, m.second_class_response = 0, 1
-        return m
-
-    def _predict(self, X):
-        _check_is_fitted(self)
-        if self.break_ties and self.decision_function_shape == "ovo":
-            raise ValueError(
-                "break_ties must be False when " "decision_function_shape is 'ovo'"
-            )
-
-        if isinstance(self, ClassifierMixin):
-            sv = self.support_vectors_
-            if not self._sparse and sv.size > 0 and self._n_support.sum() != sv.shape[0]:
-                raise ValueError(
-                    "The internal representation "
-                    f"of {self.__class__.__name__} was altered"
-                )
-
-        if (
-            self.break_ties
-            and self.decision_function_shape == "ovr"
-            and len(self.classes_) > 2
-        ):
-            y = np.argmax(self.decision_function(X), axis=1)
+        m.support_vectors = to_table(support_vectors_)
+        m.biases = to_table(intercept_)
+        if sp.issparse(dual_coef_):
+            m.coeffs = to_table(dual_coef_.T.tocsr())
         else:
-            X = _check_array(
-                X,
-                dtype=[np.float64, np.float32],
-                force_all_finite=True,
-                accept_sparse="csr",
-            )
-            _check_n_features(self, X, False)
+            m.coeffs = to_table(dual_coef_.T)
 
-            if self._sparse and not sp.isspmatrix(X):
-                X = sp.csr_matrix(X)
-            if self._sparse:
+        self._onedal_model = m
+
+    @supports_queue
+    def _infer(self, X, queue=None):
+        _check_is_fitted(self)
+
+        if self._sparse:
+            if not _is_csr(X):
+                X = _csr_array(X)
+            else:
                 X.sort_indices()
 
-            if sp.issparse(X) and not self._sparse and not callable(self.kernel):
-                raise ValueError(
-                    "cannot use sparse input in %r trained on dense data"
-                    % type(self).__name__
-                )
+        X = to_table(X, queue=queue)
 
-            X = to_table(X, queue=QM.get_global_queue())
-            params = self._get_onedal_params(X)
+        if self._onedal_model is None:
+            self._create_model(self.support_vectors_, self.dual_coef_, self.intercept_)
 
-            if hasattr(self, "_onedal_model"):
-                model = self._onedal_model
-            else:
-                model = self._create_model(module)
-            result = self.infer(params, model, X)
-            y = from_table(result.responses)
-        return y
-
-    def _ovr_decision_function(self, predictions, confidences, n_classes):
-        n_samples = predictions.shape[0]
-        votes = np.zeros((n_samples, n_classes))
-        sum_of_confidences = np.zeros((n_samples, n_classes))
-
-        k = 0
-        for i in range(n_classes):
-            for j in range(i + 1, n_classes):
-                sum_of_confidences[:, i] -= confidences[:, k]
-                sum_of_confidences[:, j] += confidences[:, k]
-                votes[predictions[:, k] == 0, i] += 1
-                votes[predictions[:, k] == 1, j] += 1
-                k += 1
-
-        transformed_confidences = sum_of_confidences / (
-            3 * (np.abs(sum_of_confidences) + 1)
-        )
-        return votes + transformed_confidences
-
-    def _decision_function(self, X):
-        _check_is_fitted(self)
-        X = _check_array(
-            X, dtype=[np.float64, np.float32], force_all_finite=True, accept_sparse="csr"
-        )
-        _check_n_features(self, X, False)
-
-        if self._sparse and not sp.isspmatrix(X):
-            X = sp.csr_matrix(X)
-        if self._sparse:
-            X.sort_indices()
-
-        if sp.issparse(X) and not self._sparse and not callable(self.kernel):
-            raise ValueError(
-                "cannot use sparse input in %r trained on dense data"
-                % type(self).__name__
-            )
-
-        if isinstance(self, ClassifierMixin):
-            sv = self.support_vectors_
-            if not self._sparse and sv.size > 0 and self._n_support.sum() != sv.shape[0]:
-                raise ValueError(
-                    "The internal representation "
-                    f"of {self.__class__.__name__} was altered"
-                )
-
-        X = to_table(X, queue=QM.get_global_queue())
         params = self._get_onedal_params(X)
 
-        if hasattr(self, "_onedal_model"):
-            model = self._onedal_model
-        else:
-            model = self._create_model(module)
-        result = self.infer(params, model, X)
-        decision_function = from_table(result.decision_function)
+        return self.infer(params, self._onedal_model, X)
 
-        if len(self.classes_) == 2:
-            decision_function = decision_function.ravel()
-
-        if self.decision_function_shape == "ovr" and len(self.classes_) > 2:
-            decision_function = self._ovr_decision_function(
-                decision_function < 0, -decision_function, len(self.classes_)
-            )
-        return decision_function
+    def predict(self, X, queue=None):
+        return from_table(self._infer(X, queue=queue).responses, like=X)[:, 0]
 
 
-class SVR(RegressorMixin, BaseSVM):
+class SVR(BaseSVM):
 
     def __init__(
         self,
         C=1.0,
+        nu=None,  # not used
         epsilon=0.1,
         kernel="rbf",
         *,
         degree=3,
-        gamma="scale",
+        gamma=None,
         coef0=0.0,
         tol=1e-3,
         shrinking=True,
@@ -350,11 +206,11 @@ class SVR(RegressorMixin, BaseSVM):
         max_iter=-1,
         tau=1e-12,
         algorithm="thunder",
-        **kwargs,
     ):
+
         super().__init__(
             C=C,
-            nu=0.5,
+            nu=nu,
             epsilon=epsilon,
             kernel=kernel,
             degree=degree,
@@ -365,12 +221,8 @@ class SVR(RegressorMixin, BaseSVM):
             cache_size=cache_size,
             max_iter=max_iter,
             tau=tau,
-            class_weight=None,
-            decision_function_shape=None,
-            break_ties=False,
             algorithm=algorithm,
         )
-        self.svm_type = SVMtype.epsilon_svr
 
     @bind_default_backend("svm.regression")
     def train(self, *args, **kwargs): ...
@@ -381,41 +233,36 @@ class SVR(RegressorMixin, BaseSVM):
     @bind_default_backend("svm.regression")
     def model(self): ...
 
-    @supports_queue
-    def fit(self, X, y, sample_weight=None, queue=None):
-        return self._fit(X, y, sample_weight)
-
-    @supports_queue
-    def predict(self, X, queue=None):
-        y = self._predict(X)
-        return y.ravel()
+    def _get_onedal_params(self, X):
+        params = super()._get_onedal_params(X)
+        # The nu parameter is not set
+        params.pop("nu")
+        return params
 
 
-class SVC(ClassifierMixin, BaseSVM):
+class SVC(BaseSVM):
 
     def __init__(
         self,
         C=1.0,
+        nu=None,  # not used
+        epsilon=None,  # not used
         kernel="rbf",
         *,
         degree=3,
-        gamma="scale",
+        gamma=None,
         coef0=0.0,
         tol=1e-3,
         shrinking=True,
         cache_size=200.0,
         max_iter=-1,
         tau=1e-12,
-        class_weight=None,
-        decision_function_shape="ovr",
-        break_ties=False,
         algorithm="thunder",
-        **kwargs,
     ):
         super().__init__(
             C=C,
-            nu=0.5,
-            epsilon=0.0,
+            nu=nu,
+            epsilon=epsilon,
             kernel=kernel,
             degree=degree,
             gamma=gamma,
@@ -425,12 +272,20 @@ class SVC(ClassifierMixin, BaseSVM):
             cache_size=cache_size,
             max_iter=max_iter,
             tau=tau,
-            class_weight=class_weight,
-            decision_function_shape=decision_function_shape,
-            break_ties=break_ties,
             algorithm=algorithm,
         )
-        self.svm_type = SVMtype.c_svc
+
+    def _create_model(self, support_vectors_, dual_coef_, intercept_) -> None:
+        super()._create_model(support_vectors_, dual_coef_, intercept_)
+        self._onedal_model.first_class_response = 0
+        self._onedal_model.second_class_response = 1
+
+    def _get_onedal_params(self, X):
+        params = super()._get_onedal_params(X)
+        # The nu and epsilon parameter are not used
+        params.pop("nu")
+        params.pop("epsilon")
+        return params
 
     @bind_default_backend("svm.classification")
     def train(self, *args, **kwargs): ...
@@ -441,38 +296,21 @@ class SVC(ClassifierMixin, BaseSVM):
     @bind_default_backend("svm.classification")
     def model(self): ...
 
-    def _validate_targets(self, y, dtype):
-        y, self.class_weight_, self.classes_ = _validate_targets(
-            y, self.class_weight, dtype
-        )
-        return y
-
-    @supports_queue
-    def fit(self, X, y, sample_weight=None, queue=None):
-        return self._fit(X, y, sample_weight)
-
-    @supports_queue
-    def predict(self, X, queue=None):
-        y = self._predict(X)
-        if len(self.classes_) == 2:
-            y = y.ravel()
-        return self.classes_.take(np.asarray(y, dtype=np.intp)).ravel()
-
-    @supports_queue
     def decision_function(self, X, queue=None):
-        return self._decision_function(X)
+        return from_table(self._infer(X, queue=queue).decision_function, like=X)
 
 
-class NuSVR(RegressorMixin, BaseSVM):
+class NuSVR(BaseSVM):
 
     def __init__(
         self,
         nu=0.5,
         C=1.0,
+        epsilon=None,  # not used
         kernel="rbf",
         *,
         degree=3,
-        gamma="scale",
+        gamma=None,
         coef0=0.0,
         tol=1e-3,
         shrinking=True,
@@ -480,12 +318,11 @@ class NuSVR(RegressorMixin, BaseSVM):
         max_iter=-1,
         tau=1e-12,
         algorithm="thunder",
-        **kwargs,
     ):
         super().__init__(
             C=C,
             nu=nu,
-            epsilon=0.0,
+            epsilon=epsilon,
             kernel=kernel,
             degree=degree,
             gamma=gamma,
@@ -495,12 +332,14 @@ class NuSVR(RegressorMixin, BaseSVM):
             cache_size=cache_size,
             max_iter=max_iter,
             tau=tau,
-            class_weight=None,
-            decision_function_shape=None,
-            break_ties=False,
             algorithm=algorithm,
         )
-        self.svm_type = SVMtype.nu_svr
+
+    def _get_onedal_params(self, X):
+        params = super()._get_onedal_params(X)
+        # The epsilon parameter is not used
+        params.pop("epsilon")
+        return params
 
     @bind_default_backend("svm.nu_regression")
     def train(self, *args, **kwargs): ...
@@ -511,40 +350,30 @@ class NuSVR(RegressorMixin, BaseSVM):
     @bind_default_backend("svm.nu_regression")
     def model(self): ...
 
-    @supports_queue
-    def fit(self, X, y, sample_weight=None, queue=None):
-        return self._fit(X, y, sample_weight)
 
-    @supports_queue
-    def predict(self, X, queue=None):
-        return self._predict(X).ravel()
-
-
-class NuSVC(ClassifierMixin, BaseSVM):
+class NuSVC(BaseSVM):
 
     def __init__(
         self,
+        C=None,  # not used
         nu=0.5,
+        epsilon=None,  # not used
         kernel="rbf",
         *,
         degree=3,
-        gamma="scale",
+        gamma=None,
         coef0=0.0,
         tol=1e-3,
         shrinking=True,
         cache_size=200.0,
         max_iter=-1,
         tau=1e-12,
-        class_weight=None,
-        decision_function_shape="ovr",
-        break_ties=False,
         algorithm="thunder",
-        **kwargs,
     ):
         super().__init__(
-            C=1.0,
+            C=C,
             nu=nu,
-            epsilon=0.0,
+            epsilon=epsilon,
             kernel=kernel,
             degree=degree,
             gamma=gamma,
@@ -554,12 +383,20 @@ class NuSVC(ClassifierMixin, BaseSVM):
             cache_size=cache_size,
             max_iter=max_iter,
             tau=tau,
-            class_weight=class_weight,
-            decision_function_shape=decision_function_shape,
-            break_ties=break_ties,
             algorithm=algorithm,
         )
-        self.svm_type = SVMtype.nu_svc
+
+    def _create_model(self, support_vectors_, dual_coef_, intercept_) -> None:
+        super()._create_model(support_vectors_, dual_coef_, intercept_)
+        self._onedal_model.first_class_response = 0
+        self._onedal_model.second_class_response = 1
+
+    def _get_onedal_params(self, X):
+        params = super()._get_onedal_params(X)
+        # The C and epsilon parameters are not used
+        params.pop("c")
+        params.pop("epsilon")
+        return params
 
     @bind_default_backend("svm.nu_classification")
     def train(self, *args, **kwargs): ...
@@ -570,23 +407,5 @@ class NuSVC(ClassifierMixin, BaseSVM):
     @bind_default_backend("svm.nu_classification")
     def model(self): ...
 
-    def _validate_targets(self, y, dtype):
-        y, self.class_weight_, self.classes_ = _validate_targets(
-            y, self.class_weight, dtype
-        )
-        return y
-
-    @supports_queue
-    def fit(self, X, y, sample_weight=None, queue=None):
-        return self._fit(X, y, sample_weight)
-
-    @supports_queue
-    def predict(self, X, queue=None):
-        y = self._predict(X)
-        if len(self.classes_) == 2:
-            y = y.ravel()
-        return self.classes_.take(np.asarray(y, dtype=np.intp)).ravel()
-
-    @supports_queue
     def decision_function(self, X, queue=None):
-        return self._decision_function(X)
+        return from_table(self._infer(X, queue=queue).decision_function, like=X)

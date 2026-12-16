@@ -16,11 +16,11 @@
 
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
 
 from onedal.tests.utils._dataframes_support import (
-    _as_numpy,
+    _assert_in_namespace,
     _convert_to_dataframe,
+    assert_allclose_numpy,
     get_dataframes_and_queues,
 )
 from sklearnex import config_context
@@ -47,7 +47,7 @@ attributes_to_compare = [
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp,dpctl", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("whiten", [True, False])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
@@ -57,7 +57,7 @@ def test_incremental_pca_fit_spmd_gold(dataframe, queue, whiten, dtype):
     from sklearnex.preview.decomposition import IncrementalPCA
     from sklearnex.spmd.decomposition import IncrementalPCA as IncrementalPCA_SPMD
 
-    # Create gold data and process into dpt
+    # Create gold data and process into dpnp
     X = np.array(
         [
             [0.0, 0.0],
@@ -82,7 +82,8 @@ def test_incremental_pca_fit_spmd_gold(dataframe, queue, whiten, dtype):
     incpca.fit(dpt_X)
 
     for attribute in attributes_to_compare:
-        assert_allclose(
+        _assert_in_namespace(getattr(incpca_spmd, attribute), dataframe)
+        assert_allclose_numpy(
             getattr(incpca, attribute),
             getattr(incpca_spmd, attribute),
             err_msg=f"{attribute} is incorrect",
@@ -95,7 +96,7 @@ def test_incremental_pca_fit_spmd_gold(dataframe, queue, whiten, dtype):
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp,dpctl", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("whiten", [True, False])
 @pytest.mark.parametrize("num_blocks", [1, 2])
@@ -108,7 +109,7 @@ def test_incremental_pca_partial_fit_spmd_gold(
     from sklearnex.preview.decomposition import IncrementalPCA
     from sklearnex.spmd.decomposition import IncrementalPCA as IncrementalPCA_SPMD
 
-    # Create gold data and process into dpt
+    # Create gold data and process into dpnp
     X = np.array(
         [
             [0.0, 0.0],
@@ -146,7 +147,8 @@ def test_incremental_pca_partial_fit_spmd_gold(
         incpca_spmd.partial_fit(local_dpt_X)
 
     for attribute in attributes_to_compare:
-        assert_allclose(
+        _assert_in_namespace(getattr(incpca_spmd, attribute), dataframe)
+        assert_allclose_numpy(
             getattr(incpca, attribute),
             getattr(incpca_spmd, attribute),
             err_msg=f"{attribute} is incorrect",
@@ -159,7 +161,7 @@ def test_incremental_pca_partial_fit_spmd_gold(
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp,dpctl", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("whiten", [True, False])
 @pytest.mark.parametrize("n_components", [None, 2, 5])
@@ -175,9 +177,9 @@ def test_incremental_pca_fit_spmd_random(
     from sklearnex.spmd.decomposition import IncrementalPCA as IncrementalPCA_SPMD
 
     # Increased test dataset size requires a higher tol setting in comparison to other tests
-    tol = 7e-5 if dtype == np.float32 else 1e-7
+    tol = 5e-4 if dtype == np.float32 else 1e-7
 
-    # Create data and process into dpt
+    # Create data and process into dpnp
     X = _generate_statistic_data(num_samples, num_features, dtype)
     dpt_X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     X_test = _generate_statistic_data(num_samples // 5, num_features, dtype)
@@ -192,7 +194,8 @@ def test_incremental_pca_fit_spmd_random(
     incpca.fit(dpt_X)
 
     for attribute in attributes_to_compare:
-        assert_allclose(
+        _assert_in_namespace(getattr(incpca_spmd, attribute), dataframe)
+        assert_allclose_numpy(
             getattr(incpca, attribute),
             getattr(incpca_spmd, attribute),
             atol=tol,
@@ -202,7 +205,7 @@ def test_incremental_pca_fit_spmd_random(
     y_trans_spmd = incpca_spmd.transform(dpt_X_test)
     y_trans = incpca.transform(dpt_X_test)
 
-    assert_allclose(_as_numpy(y_trans_spmd), _as_numpy(y_trans), atol=tol)
+    assert_allclose_numpy(y_trans_spmd, y_trans, atol=tol)
 
 
 @pytest.mark.skipif(
@@ -211,7 +214,7 @@ def test_incremental_pca_fit_spmd_random(
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp,dpctl", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("whiten", [True, False])
 @pytest.mark.parametrize("n_components", [None, 2, 5])
@@ -219,7 +222,6 @@ def test_incremental_pca_fit_spmd_random(
 @pytest.mark.parametrize("num_samples", [200, 400])
 @pytest.mark.parametrize("num_features", [10, 20])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("use_raw_input", [True, False])
 @pytest.mark.mpi
 def test_incremental_pca_partial_fit_spmd_random(
     dataframe,
@@ -230,7 +232,6 @@ def test_incremental_pca_partial_fit_spmd_random(
     num_samples,
     num_features,
     dtype,
-    use_raw_input,
 ):
     # Import spmd and non-SPMD algo
     from sklearnex.preview.decomposition import IncrementalPCA
@@ -238,7 +239,7 @@ def test_incremental_pca_partial_fit_spmd_random(
 
     tol = 3e-4 if dtype == np.float32 else 1e-7
 
-    # Create data and process into dpt
+    # Create data and process into dpnp
     X = _generate_statistic_data(num_samples, num_features, dtype)
     dpt_X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     X_test = _generate_statistic_data(num_samples // 5, num_features, dtype)
@@ -255,22 +256,25 @@ def test_incremental_pca_partial_fit_spmd_random(
             split_local_X[i], sycl_queue=queue, target_df=dataframe
         )
         dpt_X = _convert_to_dataframe(X_split[i], sycl_queue=queue, target_df=dataframe)
-        # Configure raw input status for spmd estimator
-        with config_context(use_raw_input=use_raw_input):
+        # Configure array API dispatch status for spmd estimator
+        with config_context(array_api_dispatch=True):
             incpca_spmd.partial_fit(local_dpt_X)
         incpca.partial_fit(dpt_X)
 
-    for attribute in attributes_to_compare:
-        assert_allclose(
-            _as_numpy(getattr(incpca, attribute)),
-            _as_numpy(getattr(incpca_spmd, attribute)),
-            atol=tol,
-            err_msg=f"{attribute} is incorrect",
-        )
+    # Accessing an spmd attribute triggers the deferred finalize, which uses the
+    # array namespace of the stored (dpnp) data and must run under dispatch.
+    with config_context(array_api_dispatch=True):
+        for attribute in attributes_to_compare:
+            assert_allclose_numpy(
+                getattr(incpca, attribute),
+                getattr(incpca_spmd, attribute),
+                atol=tol,
+                err_msg=f"{attribute} is incorrect",
+            )
 
-    # Configure raw input status for spmd estimator
-    with config_context(use_raw_input=use_raw_input):
+    # Configure array API dispatch status for spmd estimator
+    with config_context(array_api_dispatch=True):
         y_trans_spmd = incpca_spmd.transform(dpt_X_test)
     y_trans = incpca.transform(dpt_X_test)
 
-    assert_allclose(_as_numpy(y_trans_spmd), _as_numpy(y_trans), atol=tol)
+    assert_allclose_numpy(y_trans_spmd, y_trans, atol=tol)

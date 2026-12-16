@@ -15,49 +15,51 @@
 .. include:: substitutions.rst
 .. _oneapi_gpu:
 
-##############################################################
-oneAPI and GPU support in |sklearnex|
-##############################################################
+###########
+GPU support
+###########
 
-|sklearnex| can execute computations on different devices (CPUs and GPUs, including integrated GPUs from laptops and desktops) through the SYCL framework in oneAPI.
+Overview
+--------
 
-The device used for computations can be easily controlled through the target offloading functionality (e.g. through ``sklearnex.config_context(target_offload="gpu")``, which moves data to GPU if it's not already there - see rest of this page for more details), but for finer-grained controlled (e.g. operating on arrays that are already in a given device's memory), it can also interact with objects from package |dpctl|, which offers a Python interface over SYCL concepts such as devices, queues, and USM (unified shared memory) arrays.
+|sklearnex| can execute computations on different devices (CPUs and GPUs, including integrated GPUs from laptops and desktops) supported by the SYCL framework. To execute computations on GPUs, an additional package ``scikit-learn-intelex-gpu`` is required. This package is distributed through the same channels as the regular ``scikit-learn-intelex`` - to install:
 
-While not strictly required, package |dpctl| is recommended for a better experience on GPUs - for example, it can provide GPU-allocated arrays that enable compute-follows-data execution models (i.e. so that ``target_offload`` wouldn't need to move the data from CPU to GPU).
+.. tabs::
 
-.. important:: Be aware that GPU usage requires non-Python dependencies on your system, such as the `Intel(R) Compute Runtime <https://www.intel.com/content/www/us/en/developer/articles/system-requirements/intel-oneapi-dpcpp-system-requirements.html>`_ (see below).
+    .. tab:: From PyPI
 
-Prerequisites
--------------
+        .. code-block::
 
-For execution on GPUs, DPC++ runtime and Intel Compute Runtime (also referred to elsewhere as 'GPGPU drivers') are required.
+            pip install scikit-learn-intelex-gpu
 
-DPC++ Runtime
-~~~~~~~~~~~~~
+    .. tab:: From conda-forge
 
-DPC++ compiler runtime can be installed either from PyPI or Conda:
+        .. code-block::
 
-- Install from PyPI::
+            conda install -c conda-forge scikit-learn-intelex-gpu
 
-     pip install dpcpp-cpp-rt
+.. hint:: When installing ``scikit-learn-intelex-gpu``, it is not advised to mix packages from ``pip`` and ``conda`` in the same environment - see the :ref:`installation notes <mkl_symbols_note>` for more details.
 
-- Install using Conda from Intel's repository::
+Note that ``scikit-learn-intelex-gpu`` does not bring additional modules - it is meant to be used through the same functions and classes from the ``sklearnex`` module that run on CPU by default.
 
-     conda install -c https://software.repos.intel.com/python/conda/ dpcpp_cpp_rt
+After installing said package, the device used for computations can be easily controlled through the ``target_offload`` option in config contexts, which moves data to GPU if it's not already there - see :doc:`config-contexts` and the rest of this page for more details).
 
-- Install using Conda from the conda-forge channel::
+For finer-grained control (e.g. operating on arrays that are already in a given device's memory), it can also interact with on-device :ref:`array API classes <array_api>` like |dpnp_array|, and with SYCL-related objects from package |dpctl| such as :obj:`dpctl.SyclQueue`.
 
-     conda install -c conda-forge dpcpp_cpp_rt
+.. Note:: Note that not every operation from every estimator is supported on GPU - see the :ref:`GPU support table <sklearn_algorithms_gpu>` for more information. See also :doc:`verbose` to verify where computations are performed.
 
-Intel Compute Runtime
-~~~~~~~~~~~~~~~~~~~~~
+.. important:: Be aware that GPU usage requires the `Intel(R) Compute Runtime <https://www.intel.com/content/www/us/en/developer/articles/system-requirements/intel-oneapi-dpcpp-system-requirements.html>`_, which is a non-Python dependency (see below).
+
+Software Requirements
+---------------------
+
+In addition to the package ``scikit-learn-intelex-gpu`` and its transitive dependencies (such as the DPC++ runtime), the Intel Compute Runtime (also referred to elsewhere as 'GPGPU drivers') is also required, but note that this is system-level software that is not installable through Python-specific package managers.
 
 On Windows, GPU drivers for iGPUs and dGPUs include the required Intel Compute Runtime. Drivers for windows can be downloaded from `this link <https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html>`__.
 
 For datacenters, see further instructions `here <https://www.intel.com/content/www/us/en/developer/articles/system-requirements/oneapi-dpcpp/2025.html#inpage-nav-2-1-1>`__.
 
-
-On Linux, some distributions - namely Ubuntu Desktop 25.04 and higher, and Fedora Workstation 42 and higher - come with the compute runtime for iGPUs and dGPUs preinstalled, while others require installing them separately.
+On Linux, some distributions - namely Ubuntu Desktop 25.04 and higher, and Fedora Workstation 42 and higher - come with the compute runtime for iGPUs and dGPUs (but not for datacenter devices) preinstalled, while others require installing them separately. For Ubuntu server, or if not already pre-installed in an Ubuntu system, see `this link <https://dgpu-docs.intel.com/installation-guides/installing-packages-from-the-intel-ppa.html>`__ for installation instructions (recommended to use the Intel PPA packages).
 
 Debian systems require installing package ``intel-opencl-icd`` (along with its dependencies such as ``intel-compute-runtime`` and ``intel-graphics-compiler``), which is available from Debian's ``main`` repository: ::
 
@@ -68,7 +70,7 @@ Debian systems require installing package ``intel-opencl-icd`` (along with its d
 For Arch Linux, and for other distributions in general, see the `GPGPU article in the Arch wiki <https://wiki.archlinux.org/title/GPGPU>`__.
 
 .. important::
-    If using the |sklearnex| in a conda environment, GPU support requires the the OpenCL ICD package `for conda <https://github.com/IntelPython/intel-gpu-ocl-icd-system-feedstock>`__ to be installed in the conda environment, **in addition to the system install** of the same package: ::
+    If using the |sklearnex| in a conda environment, GPU support requires the OpenCL ICD package `for conda <https://github.com/IntelPython/intel-gpu-ocl-icd-system-feedstock>`__ to be installed in the conda environment, **in addition to the system install** of the same package: ::
 
         conda install -c https://software.repos.intel.com/python/conda/ intel-gpu-ocl-icd-system
 
@@ -76,87 +78,217 @@ Be aware that datacenter-grade devices, such as 'Flex' and 'Max', require differ
 
 For more details, see the `DPC++ requirements page <https://www.intel.com/content/www/us/en/developer/articles/system-requirements/oneapi-dpcpp/2025.html>`__.
 
-Device offloading
------------------
+.. hint::
 
-|sklearnex| offers two options for running an algorithm on a specified device:
+    If installing all the GPU dependencies on baremetal is not feasible, one might want to use Docker containers with these dependencies instead.
 
-- Use global configurations of |sklearnex|\*:
+User Permissions
+----------------
 
-  1. The :code:`target_offload` argument (in ``config_context`` and in ``set_config`` / ``get_config``)
-     can be used to set the device primarily used to perform computations. Accepted data types are
-     :code:`str` and :obj:`dpctl.SyclQueue`. Strings must match to device names recognized by
-     the SYCL* device filter selector - for example, ``"gpu"``. If passing ``"auto"``,
-     the device will be deduced from the location of the input data. Examples:
+On Linux*, non-root users might not have access to GPU devices by default. To give access to GPUs as computational resources, users must be added to either the ``render`` (compute-only) or the ``video`` (more general) user group, which can be done by executing the following commands on a terminal: ::
 
-     .. code-block:: python
-        
-        from sklearnex import config_context
-        from sklearnex.linear_model import LinearRegression
-        
-        with config_context(target_offload="gpu"):
-            model = LinearRegression().fit(X, y)
+    sudo usermod -a -G render "$(whoami)"
+    sudo usermod -a -G video "$(whoami)"
 
-     .. code-block:: python
-        
-        from sklearnex import set_config
-        from sklearnex.linear_model import LinearRegression
-        
-        set_config(target_offload="gpu")
-        model = LinearRegression().fit(X, y)
+BIOS Settings
+-------------
 
+For non-datacenter discrete GPU devices that have a video output, GPU support might require enabling the REBAR BIOS setting, which should be enabled by default in modern motherboards.
 
-     If passing a string different than ``"auto"``,
-     it must be a device 
+Verifying GPU setup
+-------------------
 
-  2. The :code:`allow_fallback_to_host` argument in those same configuration functions
-     is a Boolean flag. If set to :code:`True`, the computation is allowed
-     to fallback to the host device when a particular estimator does not support
-     the selected device. The default value is :code:`False`.
+After installing all the necessary dependencies for GPU support, one might want to check that the device is correctly recognized by the SYCL framework, or one might want to check what are the names assigned to each device if multiple ones are available (e.g. ``"gpu:0"`` or ``"gpu:1"``) .
 
-These options can be set using :code:`sklearnex.set_config()` function or
-:code:`sklearnex.config_context`. To obtain the current values of these options,
-call :code:`sklearnex.get_config()`.
+If using the |dpctl| package, the list of available devices can be obtained as follows:
 
-.. note::
-     Functions :code:`set_config`, :code:`get_config` and :code:`config_context`
-     are always patched after the :code:`sklearnex.patch_sklearn()` call.
+.. code-block:: bash
 
-- Pass input data as :obj:`dpctl.tensor.usm_ndarray` to the algorithm.
+    python -m dpctl --full-list
 
-  The computation will run on the device where the input data is
-  located, and the result will be returned as :code:`usm_ndarray` to the same
-  device.
+If all the required dependencies are installed and a GPU device is correctly identified, this command should show some output like the following: ::
 
-  .. note::
-    All the input data for an algorithm must reside on the same device.
+    Platform  0 ::
+        Name        Intel(R) oneAPI Unified Runtime over Level-Zero
+        Version     1.6
+        Vendor      Intel(R) Corporation
+        Backend     ext_oneapi_level_zero
+        Num Devices 1
+          # 0
+            Name                Intel(R) Data Center GPU Max 1100
+            Version             1.6.33416
+            Filter string       level_zero:gpu:0
 
-  .. warning::
-    The :code:`usm_ndarray` can only be consumed by the base methods
-    like :code:`fit`, :code:`predict`, and :code:`transform`.
-    Note that only the algorithms in |sklearnex| support
-    :code:`usm_ndarray`. The algorithms from the stock version of |sklearn|
-    do not support this feature.
+Alternatively, if using oneAPI toolkits, the list of recognized devices can be obtained by executing the command ``sycl-ls``:
 
+.. code-block:: bash
 
-Example
--------
+    sycl-ls
 
-A full example of how to patch your code with Intel CPU/GPU optimizations:
+If a GPU device is correctly identified, it should show an output like the following: ::
+
+    [level_zero:gpu][level_zero:0] Intel(R) oneAPI Unified Runtime over Level-Zero, Intel(R) Data Center GPU Max 1100 12.60.7 [1.6.33416]
+
+If either of these commands shows only ``opencl:cpu`` devices when a GPU is available in the machine, it means that the software dependencies for SYCL are not available in the environment, or the GPU is not set up correctly.
+
+.. hint::
+
+    If installing all the GPU dependencies on baremetal is not feasible, one might want to use Docker containers with these dependencies instead.
+
+Running on GPU
+--------------
+
+|sklearnex| offers different options for running an algorithm on a specified device (e.g. a GPU):
+
+.. _target_offload:
+
+Target offload option
+~~~~~~~~~~~~~~~~~~~~~
+
+Just like |sklearn|, the |sklearnex| can use configuration contexts and global options to modify how it interacts with different inputs - see :doc:`config-contexts` for details.
+
+In particular, the |sklearnex| allows an option ``target_offload`` which can be passed a SYCL device name like ``"gpu"`` indicating where the operations should be performed, moving the data to that device in the process if it's not already there; or a :obj:`dpctl.SyclQueue` object from an already-existing queue on a device.
+
+.. hint:: If repeated operations are going to be performed on the same data (e.g. cross-validators, resamplers, missing data imputers, etc.), it's recommended to use the array API option instead - see the next section for details.
+
+Example:
+
+.. tabs::
+    .. tab:: Passing a device name
+       .. code-block:: python
+
+           from sklearnex import config_context
+           from sklearnex.linear_model import LinearRegression
+           from sklearn.datasets import make_regression
+           X, y = make_regression()
+           model = LinearRegression()
+
+           with config_context(target_offload="gpu"):
+               model.fit(X, y)
+               pred = model.predict(X)
+
+    .. tab:: Passing a SYCL queue
+       .. code-block:: python
+
+           import dpctl
+           from sklearnex import config_context
+           from sklearnex.linear_model import LinearRegression
+           from sklearn.datasets import make_regression
+           X, y = make_regression()
+           model = LinearRegression()
+
+           queue = dpctl.SyclQueue("gpu")
+           with config_context(target_offload=queue):
+               model.fit(X, y)
+               pred = model.predict(X)
+
+The result from a model that was fitted under ``target_offload`` can be moved to
+a different device under :doc:`array API <array_api>` using the function
+``sklearn.utils._array_api.move_estimator_to`` when supported, but this function
+must be called outside of the configuration context or with the ``target_offload``
+option disabled. The resulting moved estimator will also need to be used without
+``target_offload`` - example:
 
 .. code-block:: python
 
-   from sklearnex import patch_sklearn, config_context
-   patch_sklearn()
+    import os
+    os.environ["SCIPY_ARRAY_API"] = "1"
+    
+    import numpy as np
+    from sklearnex import config_context
+    from sklearnex.linear_model import LinearRegression
+    from sklearn.datasets import make_regression
+    from sklearn.utils._array_api import move_estimator_to
+    X, y = make_regression()
+    model_gpu = LinearRegression()
 
-   from sklearn.cluster import DBSCAN
+    # If fitted under `target_offload="gpu"`, should
+    # always be used under the same option
+    with config_context(target_offload="gpu"):
+        model_gpu.fit(X, y)
+        pred = model_gpu.predict(X)
+    
+    # If the estimator is to be moved, the move should
+    # happen without `target_offload`, and the result
+    # should also be used without it
+    model_cpu = move_estimator_to(model_gpu, xp=np, device="cpu")
+    pred_cpu = model_cpu.predict(X)
 
-   X = np.array([[1., 2.], [2., 2.], [2., 3.],
-                 [8., 7.], [8., 8.], [25., 80.]], dtype=np.float32)
-   with config_context(target_offload="gpu:0"):
-      clustering = DBSCAN(eps=3, min_samples=2).fit(X)
+.. warning::
+    When using ``target_offload``, operations on a fitted model must be executed under a context or global option with the same device or queue where the model was fitted - meaning: a model fitted on GPU cannot make predictions on CPU, and vice-versa. Note that upon serialization and subsequent deserialization of models, data is moved to the CPU.
 
+.. hint::
+    Serialization of model objects that used target offload will move data to CPU upon deserialization. See :doc:`serialization` for detail about serializing GPU models.
 
-.. note:: Current offloading behavior restricts fitting and predictions (a.k.a. inference) of any models to be
-     in the same context or absence of context. For example, a model whose ``.fit()`` method was called in a GPU context with
-     ``target_offload="gpu:0"`` will throw an error if a ``.predict()`` call is then made outside the same GPU context.
+GPU arrays through array API
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+As another option, computations can also be performed on data that is already on a SYCL device without moving it there if it belongs to an array API-compatible class, such as |dpnp_array| or `torch.tensor <https://docs.pytorch.org/docs/stable/tensors.html>`__ (see also the `PyTorch Intel GPU docs <https://docs.pytorch.org/docs/stable/notes/get_start_xpu.html>`__).
+
+.. tip::
+    Internally, array API support in the |sklearnex| works by extracting memory pointers, devices and queues
+    from objects, without using the object's namespace for compute-heavy operations.
+
+This is particularly useful when multiple operations are performed on the same data (e.g. cross validators, stacked ensembles, etc.), or when the data is meant to interact with other libraries besides the |sklearnex|. Be aware that it requires enabling array API support in |sklearn|, which comes with additional dependencies.
+
+See :doc:`array_api` for details, instructions, and limitations. Example:
+
+.. tabs::
+    .. tab:: With Torch tensors
+       .. code-block:: python
+
+           # Array API support from sklearn requires enabling it on SciPy too
+           import os
+           os.environ["SCIPY_ARRAY_API"] = "1"
+
+           import numpy as np
+           import torch
+           from sklearnex import config_context
+           from sklearnex.linear_model import LinearRegression
+
+           # Random data for a regression problem
+           rng = np.random.default_rng(seed=123)
+           X_np = rng.standard_normal(size=(100, 10), dtype=np.float32)
+           y_np = rng.standard_normal(size=100, dtype=np.float32)
+
+           # Torch offers an array-API-compliant class where data can be on GPU (referred to as 'xpu')
+           X = torch.tensor(X_np, device="xpu")
+           y = torch.tensor(y_np, device="xpu")
+
+           # Important to note again that array API must be enabled on scikit-learn
+           model = LinearRegression()
+           with config_context(array_api_dispatch=True):
+               model.fit(X, y)
+
+    .. tab:: With DPNP arrays
+       .. code-block:: python
+
+           # Array API support from sklearn requires enabling it on SciPy too
+           import os
+           os.environ["SCIPY_ARRAY_API"] = "1"
+
+           import numpy as np
+           import dpnp
+           from sklearnex import config_context
+           from sklearnex.linear_model import LinearRegression
+
+           # Random data for a regression problem
+           rng = np.random.default_rng(seed=123)
+           X_np = rng.standard_normal(size=(100, 10), dtype=np.float32)
+           y_np = rng.standard_normal(size=100, dtype=np.float32)
+
+           # DPNP offers an array-API-compliant class where data can be on GPU
+           X = dpnp.array(X_np, device="gpu")
+           y = dpnp.array(y_np, device="gpu")
+
+           # Important to note again that array API must be enabled on scikit-learn
+           model = LinearRegression()
+           with config_context(array_api_dispatch=True):
+               model.fit(X, y)
+
+       .. hint::
+           If serialization of a GPU model is desired, use Torch tensors instead of DPNP arrays.
+           See :doc:`serialization` for more information.
+
+.. note::
+    Not all estimator classes in the |sklearnex| support array API objects - see the list of :ref:`estimators with array API support <array_api_estimators>` for details.

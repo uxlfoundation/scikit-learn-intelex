@@ -28,9 +28,11 @@ converting those models to class :obj:`daal4py.mb.GBTDAALModel` which offers fas
 
 .. figure:: model_builders_speedup.webp
     :align: center
+    :alt: daal4py prediction speedups over XGBoost range from 10.13x to 36.36x across four datasets.
 
-    Example speedups in predictions compared to prediction method in XGBoost
-    on Intel Xeon Platinum 8275CL (see `blog post <https://medium.com/intel-analytics-software/improving-the-performance-of-xgboost-and-lightgbm-inference-3b542c03447e>`__).
+    On Intel Xeon Platinum 8275CL, daal4py predictions were 36.36x faster on mortgage,
+    33.40x on airline, 10.13x on higgs, and 15.86x on msrank compared with XGBoost.
+    See the `benchmark blog post <https://medium.com/intel-analytics-software/improving-the-performance-of-xgboost-and-lightgbm-inference-3b542c03447e>`__.
 
 Model objects from other GBT libraries can be converted to this daal4py class through function
 :obj:`daal4py.mb.convert_model` in the model builders (``mb``) submodule, which can also convert
@@ -149,7 +151,8 @@ Limitations
 - Models with categorical features are not supported.
 - Multi-class classification is only supported when the logic corresponds to multinomial logistic loss
   instead of one-vs-rest.
-- Multioutput models are not supported.
+- Multioutput models are not supported. Multi-class classification models are always converted as 'one tree per
+  class', even if the trees have vector-valued leafs.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models
   from loss functions that involve link functions (e.g. can be calculated for 'RMSE', but not for 'Poisson').
 - Objectives that are not for regression nor classification (e.g. ranking) are not supported.
@@ -157,6 +160,21 @@ Limitations
   but not when they are for multi-class classification. In the case of binary classification, random forests
   are converted as regression models since they do not apply a link function to predictions the same way
   gradient boosting models do.
+
+Performance tips
+----------------
+
+Accelerations in ``daal4py`` are optimizing for latency of predictions more than for throughput - this makes
+the speedups more noticeable in scenarios where predictions are performed for one observation at a time.
+
+Optimizations are geared towards scenarios with relatively few trees. As the number of trees in the model
+to serve increases, speedups will become less substantial. For models with several thousand trees, there might
+be no acceleration when using ``daal4py`` compared to the original library that created the model.
+
+In the case of multi-class classification objectives, speedups will be larger for models built as 'one tree per
+class' (XGBoost parameter ``multi_strategy=one_output_per_tree``) than for models with vector-valued leafs.
+Note that models with vector-valued leafs will be translated into 'one tree per class' internally, so for cases
+with many classes, there might be no speed up in the case of ``multi_strategy=multi_output_tree``.
 
 Documentation
 -------------

@@ -16,15 +16,10 @@
 
 import numpy as np
 
-from daal4py.sklearn._utils import daal_check_version
-
-from .._config import _get_config
 from .._device_offload import supports_queue
 from ..common._backend import bind_default_backend
 from ..datatypes import from_table, return_type_constructor, to_table
 from ..utils import _sycl_queue_manager as QM
-from ..utils._array_api import _get_sycl_namespace
-from ..utils.validation import _check_array
 from .covariance import BaseEmpiricalCovariance
 
 
@@ -138,10 +133,6 @@ class IncrementalEmpiricalCovariance(BaseEmpiricalCovariance):
                 result = self.finalize_compute(params, self._partial_result)
 
             self.covariance_ = from_table(result.cov_matrix, like=self._outtype)
-
-            if self.bias and not daal_check_version((2024, "P", 1)):
-                n_rows = self._partial_result.partial_n_rows
-                self.covariance_ *= (n_rows - 1) / n_rows
 
             self.location_ = from_table(result.means, like=self._outtype)[0, ...]
             self._outtype = None

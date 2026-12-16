@@ -17,9 +17,9 @@
 import numpy as np
 import scipy.sparse as sp
 
-from onedal import _default_backend as backend
-
-from ..utils._third_party import is_dpctl_tensor, is_dpnp_ndarray, lazy_import
+from .. import _default_backend as backend
+from ..utils._third_party import is_dpnp_ndarray, lazy_import
+from ._dlpack import cpu_dlpack_device
 
 
 def _apply_and_pass(func, *args, **kwargs):
@@ -63,9 +63,31 @@ def to_table(*args, queue=None):
     return _apply_and_pass(_convert_one_to_table, *args, queue=queue)
 
 
+# Note: pytorch is not fully array API compatible, and will be handled
+# by this converter. The 'from_dlpack' function from this 'compat'
+# module does not work with all possible types that oneDAL produces as
+# tables if it gets passed the 'device' argument, so this does a second
+# conversion round to ensure same device, but this may involve data
+# movements - for example, the first 'from_dlpack' might return a CPU
+# array that the second conversion might move to device.
+# Perhaps a better solution could be created on the C++ convertor's
+# side, but at the moment not every conversion works.
 @lazy_import("array_api_compat")
 def _compat_convert(array_api_compat, array):
-    return array_api_compat.get_namespace(array).from_dlpack
+    def converter_func(x):
+        xp = array_api_compat.get_namespace(array)
+        try:
+            out = xp.from_dlpack(x)
+        except (RuntimeError, BufferError):
+            # PyTorch's DLPack importer only accepts device USM, but a table may be
+            # backed by shared or host USM while still advertising a SYCL device, so
+            # fall back to a host copy and let the move below place it.
+            out = xp.asarray(backend.from_table(x))
+        if out.device != array.device:
+            out = xp.from_dlpack(out, device=array.device)
+        return out
+
+    return converter_func
 
 
 def return_type_constructor(array):
@@ -98,13 +120,7 @@ def return_type_constructor(array):
         xp = array.__array_namespace__()
         # array api support added in dpnp starting in 0.19, will fail for
         # older versions
-        if is_dpctl_tensor(array):
-            func = lambda x: (
-                xp.asarray(x)
-                if hasattr(x, "__sycl_usm_array_interface__")
-                else xp.asarray(backend.from_table(x), device=device)
-            )
-        elif is_dpnp_ndarray(array):
+        if is_dpnp_ndarray(array):
             func = lambda x: (
                 xp.asarray(xp.as_usm_ndarray(x))
                 if hasattr(x, "__sycl_usm_array_interface__")
@@ -114,7 +130,22 @@ def return_type_constructor(array):
     elif hasattr(array, "__array_namespace__"):
         xp = array.__array_namespace__()
         device = array.device
-        func = lambda inp: xp.from_dlpack(inp, device=device)
+
+        def func(inp):
+            # Some array API libraries (e.g. array_api_strict) do not forward
+            # the 'device' argument of their 'from_dlpack' to the exporter's
+            # '__dlpack__', so a oneDAL table on a SYCL device never gets asked
+            # to transfer to host when the target namespace is host-only. The
+            # backend's numpy converter always yields host data, so use it to
+            # do the transfer ('np.from_dlpack' could request it via 'device',
+            # but that keyword only exists in NumPy 2.1 and newer).
+            if (
+                inp.__dlpack_device__() != cpu_dlpack_device
+                and array.__dlpack_device__() == cpu_dlpack_device
+            ):
+                return xp.asarray(backend.from_table(inp), device=device)
+            return xp.from_dlpack(inp, device=device)
+
     else:
         try:
             func = _compat_convert(array)
@@ -128,8 +159,8 @@ def return_type_constructor(array):
 def from_table(*args, like=None):
     """Create 2 dimensional arrays from oneDAL tables.
 
-    oneDAL tables are converted to numpy ndarrays, dpctl tensors, dpnp
-    ndarrays, or array API standard arrays of designated type.
+    oneDAL tables are converted to numpy ndarrays, dpnp ndarrays,
+    or array API standard arrays of designated type.
 
     Parameters
     ----------

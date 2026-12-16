@@ -5,9 +5,9 @@
     ":preserveSemverRanges"
   ],
   "pip_requirements": {
-    "fileMatch": [
-      "(^|/)requirements.*\\.txt$",
-      "(^|/)dependencies-dev$"
+    "managerFilePatterns": [
+      "/(^|/)requirements.*\\.txt$/",
+      "/(^|/)dependencies-dev$/"
     ]
   },
   "packageRules": [
@@ -16,17 +16,22 @@
       "matchUpdateTypes": ["patch", "minor"],
       "schedule": ["before 2am on the first day of the month"],
       "matchFileNames": ["requirements-doc.txt"]
+    },
+    {
+      "groupName": "dppy",
+      "matchDatasources": ["pypi"],
+      "matchDepNames": ["dpctl", "dpnp"]
     }
   ],
   "pre-commit": {
     "enabled": true
   },
-"customManagers": [
+  "customManagers": [
     {
       "customType": "regex",
-      "fileMatch": [
-        "^\\.ci/pipeline/build-and-test-lnx\\.yml$",
-        "^\\.github/workflows/ci\\.yml$"
+      "managerFilePatterns": [
+        "/^\\.ci/pipeline/build-and-test-lnx\\.yml$/",
+        "/^\\.github/workflows/ci\\.yml$/"
       ],
       "matchStrings": [
         "\\s*DPCTL_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"
@@ -36,9 +41,9 @@
     },
     {
       "customType": "regex",
-      "fileMatch": [
-        "^\\.ci/pipeline/build-and-test-lnx\\.yml$",
-        "^\\.github/workflows/ci\\.yml$"
+      "managerFilePatterns": [
+        "/^\\.ci/pipeline/build-and-test-lnx\\.yml$/",
+        "/^\\.github/workflows/ci\\.yml$/"
       ],
       "matchStrings": [
         "\\s*DPNP_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"
@@ -48,12 +53,28 @@
     },
     {
       "customType": "regex",
-      "fileMatch": ["^\\.ci/pipeline/build-and-test-lnx\\.yml$"],
+      "managerFilePatterns": ["/^\\.ci/pipeline/build-and-test-lnx\\.yml$/"],
       "matchStrings": [
-        "\\s*DPCPP_RT_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "\\s*DPCPP_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
-      "depNameTemplate": "dpcpp-cpp-rt",
+      "depNameTemplate": "dpcpp_linux-64",
+      "datasourceTemplate": "conda",
+      "registryUrlTemplate": "https://api.anaconda.org/package/conda-forge"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.ci/pipeline/linting\\.yml$/"],
+      "matchStrings": ["pre-commit==(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "pre-commit",
       "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)meta\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n\\s*-\\s*[\"']\\S+\\s+<=(?<currentValue>[^\"']+)[\"']"
+      ]
     }
   ]
 }
+

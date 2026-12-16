@@ -24,6 +24,8 @@
 #include "onedal/common/sycl_interfaces.hpp"
 #endif // ONEDAL_DATA_PARALLEL
 
+using namespace pybind11::literals;
+
 namespace oneapi::dal::python::dlpack {
 
 template <typename T, typename managed_t>
@@ -103,7 +105,34 @@ dal::table convert_to_table(py::object obj, py::object q_obj, bool recursed) {
 
     // extract __dlpack__ attribute from the input obj. This function should
     // only be called if the attribute has been checked.
-    py::capsule caps = obj.attr("__dlpack__")();
+    py::capsule caps;
+    try {
+        caps = obj.attr("__dlpack__")();
+    }
+    catch (py::error_already_set& e) {
+        // Note: In NumPy arrays and in other libraries that have a CPU array originally
+        // created from a NumPy array, if the array is read-only (as specified through
+        // flag 'writeable'), calling the '__dlpack__' capsule will raise a BufferError
+        // with a message saying that the DLPack version does not support read-only arrays.
+        // Note that the array API standard allows '__dlpack__' to throw BufferError under
+        // situations like this, and in theory it should allow other libraries to throw this
+        // error under more circumstances beyond this specific case, but 'to_table' assumes
+        // that it will not raise.
+        // This workaround copies the input array to a fresh, writeable NumPy array and
+        // then converts it back to the type and device of the original input.
+        if (e.matches(PyExc_BufferError)) {
+            auto np = py::module::import("numpy");
+            auto np_obj = np.attr("from_dlpack")(obj);
+            py::tuple tuple_writeable = py::make_tuple("WRITEABLE");
+            np_obj = np.attr("require")(np_obj, "requirements"_a = tuple_writeable);
+            auto xp = obj.attr("__array_namespace__")();
+            obj = xp.attr("from_dlpack")(np_obj, "device"_a = obj.attr("device"));
+            caps = obj.attr("__dlpack__")();
+        }
+        else {
+            throw;
+        }
+    }
 
     tensor = get_dlpack_tensor(caps, dlm, dlmv, versioned);
 
@@ -223,7 +252,11 @@ managed_t* construct_dlpack_tensor(const dal::array<byte_t>& array,
 }
 
 static inline void move_dlpack_data(dal::array<byte_t>& array, py::tuple dl_device, bool copy) {
-    DLDevice requested{ dl_device[0].cast<DLDeviceType>(), dl_device[1].cast<std::int32_t>() };
+    // 'DLDeviceType' is bound via 'py::enum_', which only casts from its own
+    // instances and not from the Python ints that consumers actually pass, so
+    // the device type must go through an integer before narrowing to the enum.
+    DLDevice requested{ static_cast<DLDeviceType>(dl_device[0].cast<std::int32_t>()),
+                        dl_device[1].cast<std::int32_t>() };
 #ifdef ONEDAL_DATA_PARALLEL
     DLDevice current = get_dlpack_device(array);
     // only allow transfers to host, dlpack implementation does not provide sufficient
@@ -246,16 +279,47 @@ py::capsule construct_dlpack(const dal::table& input,
                              py::object max_version,
                              py::object dl_device,
                              py::object copyobj) {
+    // empty tables (e.g. from to_table(None)) are exported as zero-size int32
+    // tensors, matching the numpy conversion's dtype. A 1 element array backs
+    // the tensor so the data pointer is non-null, as numpy does for empty arrays.
+    const bool has_data = input.has_data();
+
     // check table type and expose oneDAL array
-    if (input.get_kind() != dal::homogen_table::kind())
+    if (has_data && input.get_kind() != dal::homogen_table::kind())
         throw py::type_error("Unsupported table type for dlpack conversion");
 
     bool copy = !copyobj.is(py::bool_(false));
 
     py::capsule capsule;
 
-    auto homogen_input = reinterpret_cast<const dal::homogen_table&>(input);
-    dal::array<byte_t> array = dal::detail::get_original_data(homogen_input);
+    dal::array<byte_t> array;
+    std::int64_t row_count = 0;
+    std::int64_t column_count = 0;
+    dal::data_type dtype = dal::data_type::int32;
+    dal::data_layout layout = dal::data_layout::row_major;
+
+    if (has_data) {
+        auto homogen_input = reinterpret_cast<const dal::homogen_table&>(input);
+        array = dal::detail::get_original_data(homogen_input);
+        row_count = homogen_input.get_row_count();
+        column_count = homogen_input.get_column_count();
+        dtype = homogen_input.get_metadata().get_data_type(0);
+        layout = homogen_input.get_data_layout();
+    }
+    else {
+        // there is no data to transfer, so allocate the placeholder on the
+        // requested SYCL device rather than failing in move_dlpack_data.
+#ifdef ONEDAL_DATA_PARALLEL
+        if (!dl_device.is_none() &&
+            dl_device.cast<py::tuple>()[0].cast<std::int32_t>() == kDLOneAPI) {
+            auto queue =
+                get_queue_by_device_id(dl_device.cast<py::tuple>()[1].cast<std::uint32_t>());
+            array = dal::array<byte_t>::zeros(queue, 1, sycl::usm::alloc::device);
+        }
+        else
+#endif // ONEDAL_DATA_PARALLEL
+            array = dal::array<byte_t>::zeros(1);
+    }
 
     // verify or move to requested device
     if (!dl_device.is_none()) {
@@ -269,25 +333,23 @@ py::capsule construct_dlpack(const dal::table& input,
     if (max_version.is_none() ||
         max_version.cast<py::tuple>()[0].cast<int>() < DLPACK_MAJOR_VERSION) {
         // not a versioned tensor, in a state of deprecation by dlmc
-        DLManagedTensor* dlm =
-            construct_dlpack_tensor<DLManagedTensor>(array,
-                                                     homogen_input.get_row_count(),
-                                                     homogen_input.get_column_count(),
-                                                     homogen_input.get_metadata().get_data_type(0),
-                                                     homogen_input.get_data_layout(),
-                                                     copy);
-
+        DLManagedTensor* dlm = construct_dlpack_tensor<DLManagedTensor>(array,
+                                                                        row_count,
+                                                                        column_count,
+                                                                        dtype,
+                                                                        layout,
+                                                                        copy);
         // create capsule
         capsule = py::capsule(static_cast<void*>(dlm), "dltensor", free_capsule);
     }
     else {
-        DLManagedTensorVersioned* dlmv = construct_dlpack_tensor<DLManagedTensorVersioned>(
-            array,
-            homogen_input.get_row_count(),
-            homogen_input.get_column_count(),
-            homogen_input.get_metadata().get_data_type(0),
-            homogen_input.get_data_layout(),
-            copy);
+        DLManagedTensorVersioned* dlmv =
+            construct_dlpack_tensor<DLManagedTensorVersioned>(array,
+                                                              row_count,
+                                                              column_count,
+                                                              dtype,
+                                                              layout,
+                                                              copy);
 
         dlmv->version.major = DLPACK_MAJOR_VERSION;
         dlmv->version.minor = DLPACK_MINOR_VERSION;

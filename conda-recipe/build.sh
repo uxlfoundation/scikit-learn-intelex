@@ -25,7 +25,7 @@ fi
 
 if [ -z "${DALROOT}" ]; then
     export DALROOT=${PREFIX}
-elif [ "${DALROOT}" != "${CONDA_PREFIX}" ]; then
+elif [ "${DALROOT}" != "${CONDA_PREFIX}" ] && [ ! -z "${CONDA_PREFIX}" ]; then
     # source oneDAL if DALROOT is set outside of conda-build
     source ${DALROOT}/env/vars.sh
     export DALRPATH=--abs-rpath
@@ -44,4 +44,20 @@ if [ ! -z "${DPCPPROOT}" ]; then
     source ${DPCPPROOT}/env/vars.sh
 fi
 
-${PYTHON} setup.py install --single-version-externally-managed --record record.txt ${DALRPATH}
+# Inside conda-build $SRC_DIR is set: stage files for pack.sh to split into
+# per-output packages. Direct invocation (build-and-test-*.yml): install in-place.
+if [ -n "${SRC_DIR}" ]; then
+    export SKLEARNEX_STAGE="${SRC_DIR}/__sklearnex_stage"
+    rm -rf "${SKLEARNEX_STAGE}"
+    mkdir -p "${SKLEARNEX_STAGE}"
+    ${PYTHON} setup.py install \
+        --single-version-externally-managed \
+        --record "${SKLEARNEX_STAGE}/record.txt" \
+        --root "${SKLEARNEX_STAGE}" \
+        ${DALRPATH}
+else
+    ${PYTHON} setup.py install \
+        --single-version-externally-managed \
+        --record record.txt \
+        ${DALRPATH}
+fi

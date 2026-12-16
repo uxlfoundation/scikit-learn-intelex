@@ -14,25 +14,26 @@
 # limitations under the License.
 # ==============================================================================
 
-import warnings
-
-from scipy.sparse import issparse
 from sklearn.base import BaseEstimator
+from sklearn.utils._array_api import get_namespace
+from sklearn.utils._param_validation import StrOptions
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
-from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
+from daal4py.sklearn._utils import daal_check_version, is_sparse, sklearn_check_version
 from onedal.basic_statistics import BasicStatistics as onedal_BasicStatistics
 from onedal.utils.validation import _is_csr
 
-from .._config import get_config
 from .._device_offload import dispatch
 from .._utils import PatchingConditionsChain
 from ..base import oneDALEstimator
-from ..utils._array_api import enable_array_api, get_namespace
+from ..utils._array_api import enable_array_api
 from ..utils.validation import _check_sample_weight, validate_data
 
-if sklearn_check_version("1.2"):
-    from sklearn.utils._param_validation import StrOptions
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import (
+        get_namespace_and_device,
+        move_to,
+    )
 
 
 @enable_array_api
@@ -78,9 +79,6 @@ class BasicStatistics(oneDALEstimator, BaseEstimator):
     -----
     Attribute exists only if corresponding result option has been provided.
 
-    Names of attributes without the trailing underscore are
-    supported currently but deprecated in 2025.1 and will be removed in 2026.0
-
     Some results can exhibit small variations due to
     floating point error accumulation and multithreading.
 
@@ -102,51 +100,32 @@ class BasicStatistics(oneDALEstimator, BaseEstimator):
 
     _onedal_basic_statistics = staticmethod(onedal_BasicStatistics)
 
-    if sklearn_check_version("1.2"):
-        _parameter_constraints: dict = {
-            "result_options": [
-                StrOptions(
-                    {
-                        "all",
-                        "min",
-                        "max",
-                        "sum",
-                        "mean",
-                        "variance",
-                        "variation",
-                        "sum_squares",
-                        "standard_deviation",
-                        "sum_squares_centered",
-                        "second_order_raw_moment",
-                    }
-                ),
-                list,
-            ],
-        }
+    _parameter_constraints: dict = {
+        "result_options": [
+            StrOptions(
+                {
+                    "all",
+                    "min",
+                    "max",
+                    "sum",
+                    "mean",
+                    "variance",
+                    "variation",
+                    "sum_squares",
+                    "standard_deviation",
+                    "sum_squares_centered",
+                    "second_order_raw_moment",
+                }
+            ),
+            list,
+        ],
+    }
 
     def _save_attributes(self):
         assert hasattr(self, "_onedal_estimator")
         for option in self._onedal_estimator.options:
             option += "_"
             setattr(self, option, getattr(self._onedal_estimator, option))
-
-    def __getattr__(self, attr):
-        is_deprecated_attr = (
-            attr in self._onedal_estimator.options
-            if "_onedal_estimator" in self.__dict__
-            else False
-        )
-        if is_deprecated_attr:
-            warnings.warn(
-                "Result attributes without a trailing underscore were deprecated in version 2025.1 and will be removed in 2026.0"
-            )
-            attr += "_"
-        if attr in self.__dict__:
-            return self.__dict__[attr]
-
-        raise AttributeError(
-            f"'{self.__class__.__name__}' object has no attribute '{attr}'"
-        )
 
     def _onedal_cpu_supported(self, method_name, *data):
         patching_status = PatchingConditionsChain(
@@ -160,11 +139,11 @@ class BasicStatistics(oneDALEstimator, BaseEstimator):
         )
         X, sample_weight = data
 
-        is_data_supported = not issparse(X) or (
+        is_data_supported = not is_sparse(X) or (
             _is_csr(X) and daal_check_version((2025, "P", 200))
         )
 
-        is_sample_weight_supported = sample_weight is None or not issparse(X)
+        is_sample_weight_supported = sample_weight is None or not is_sparse(X)
 
         patching_status.and_conditions(
             [
@@ -181,20 +160,27 @@ class BasicStatistics(oneDALEstimator, BaseEstimator):
         return patching_status
 
     def _onedal_fit(self, X, sample_weight=None, queue=None):
-        if not get_config()["use_raw_input"]:
+        if sklearn_check_version("1.9"):
+            xp, _, device = get_namespace_and_device(X)
+        else:
             xp, _ = get_namespace(X, sample_weight)
-            X = validate_data(
-                self,
+        X = validate_data(
+            self,
+            X,
+            dtype=[xp.float64, xp.float32],
+            ensure_2d=False,
+            accept_sparse="csr",
+        )
+
+        if sample_weight is not None:
+            # SPMD ranks may hold an all-zero local weight block while the
+            # global aggregate is non-zero, so don't reject all-zero weights.
+            sample_weight = _check_sample_weight(
+                sample_weight,
                 X,
                 dtype=[xp.float64, xp.float32],
-                ensure_2d=False,
-                accept_sparse="csr",
+                allow_all_zero_weights=True,
             )
-
-            if sample_weight is not None:
-                sample_weight = _check_sample_weight(
-                    sample_weight, X, dtype=[xp.float64, xp.float32]
-                )
 
         onedal_params = {
             "result_options": self.result_options,
@@ -226,8 +212,7 @@ class BasicStatistics(oneDALEstimator, BaseEstimator):
         self : object
             Returns the instance itself.
         """
-        if sklearn_check_version("1.2"):
-            self._validate_params()
+        self._validate_params()
         dispatch(
             self,
             "fit",

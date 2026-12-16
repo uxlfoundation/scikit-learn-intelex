@@ -14,9 +14,12 @@
 # limitations under the License.
 # ==============================================================================
 
+import warnings
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from sklearn.exceptions import ConvergenceWarning
 
 from onedal.tests.utils._dataframes_support import (
     _convert_to_dataframe,
@@ -24,6 +27,7 @@ from onedal.tests.utils._dataframes_support import (
 )
 from sklearnex import config_context
 from sklearnex.tests.utils.spmd import (
+    _as_numpy,
     _assert_kmeans_labels_allclose,
     _assert_unordered_allclose,
     _generate_clustering_data,
@@ -38,7 +42,7 @@ from sklearnex.tests.utils.spmd import (
 )
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp,dpctl", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.mpi
 def test_kmeans_spmd_gold(dataframe, queue):
@@ -106,13 +110,12 @@ def test_kmeans_spmd_gold(dataframe, queue):
 @pytest.mark.parametrize("n_clusters", [2, 5, 15])
 @pytest.mark.parametrize(
     "dataframe,queue",
-    get_dataframes_and_queues(dataframe_filter_="dpnp,dpctl", device_filter_="gpu"),
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
 )
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("use_raw_input", [True, False])
 @pytest.mark.mpi
 def test_kmeans_spmd_synthetic(
-    n_samples, n_features, n_clusters, dataframe, queue, dtype, use_raw_input
+    n_samples, n_features, n_clusters, dataframe, queue, dtype
 ):
     # Import spmd and batch algo
     from sklearnex.cluster import KMeans as KMeans_Batch
@@ -131,9 +134,11 @@ def test_kmeans_spmd_synthetic(
     )
 
     # Validate KMeans init
-    spmd_model_init = KMeans_SPMD(n_clusters=n_clusters, max_iter=1, random_state=0).fit(
-        local_dpt_X_train
-    )
+    # Configure array_api_dispatch for spmd estimator
+    with config_context(array_api_dispatch=True):
+        spmd_model_init = KMeans_SPMD(
+            n_clusters=n_clusters, max_iter=1, random_state=0
+        ).fit(local_dpt_X_train)
     batch_model_init = KMeans_Batch(
         n_clusters=n_clusters, max_iter=1, random_state=0
     ).fit(X_train)
@@ -144,11 +149,13 @@ def test_kmeans_spmd_synthetic(
     spmd_model = KMeans_SPMD(
         n_clusters=n_clusters, init=spmd_model_init.cluster_centers_, random_state=0
     )
-    # Configure raw input status for spmd estimator
-    with config_context(use_raw_input=use_raw_input):
+    # Configure array_api_dispatch for spmd estimator
+    with config_context(array_api_dispatch=True):
         spmd_model.fit(local_dpt_X_train)
     batch_model = KMeans_Batch(
-        n_clusters=n_clusters, init=spmd_model_init.cluster_centers_, random_state=0
+        n_clusters=n_clusters,
+        init=_as_numpy(spmd_model_init.cluster_centers_),
+        random_state=0,
     ).fit(X_train)
 
     atol = 1e-5 if dtype == np.float32 else 1e-7
@@ -166,8 +173,8 @@ def test_kmeans_spmd_synthetic(
     # assert_allclose(spmd_model.n_iter_, batch_model.n_iter_, atol=1)
 
     # Ensure predictions of batch algo match spmd
-    # Configure raw input status for spmd estimator
-    with config_context(use_raw_input=use_raw_input):
+    # Configure array_api_dispatch for spmd estimator
+    with config_context(array_api_dispatch=True):
         spmd_result = spmd_model.predict(local_dpt_X_test)
     batch_result = batch_model.predict(X_test)
 
@@ -178,3 +185,39 @@ def test_kmeans_spmd_synthetic(
         batch_model.cluster_centers_,
         atol=atol,
     )
+
+
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
+)
+@pytest.mark.mpi
+def test_kmeans_spmd_no_convergence_warning_on_partial_shard(dataframe, queue):
+    # A rank whose shard misses a cluster entirely must not warn: labels_ is rank-local,
+    # so a local shortfall says nothing about the global clustering.
+    from sklearnex.spmd.cluster import KMeans as KMeans_SPMD
+
+    n_clusters = 4
+    centers = np.arange(n_clusters, dtype=np.float64)[:, None] * 100.0
+    # Blobs laid out contiguously, so each rank's slice covers only some of them.
+    jitter = np.tile(np.linspace(-1.0, 1.0, 50), n_clusters)[:, None]
+    X = np.repeat(centers, 50, axis=0) + jitter
+
+    local_X = _convert_to_dataframe(
+        _get_local_tensor(X), sycl_queue=queue, target_df=dataframe
+    )
+    local_init = _convert_to_dataframe(centers, sycl_queue=queue, target_df=dataframe)
+
+    with config_context(array_api_dispatch=True):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConvergenceWarning)
+            model = KMeans_SPMD(n_clusters=n_clusters, init=local_init, n_init=1).fit(
+                local_X
+            )
+
+    if len(np.unique(_as_numpy(model.labels_))) == n_clusters:
+        pytest.skip("shard covers every cluster, so there is nothing to check")

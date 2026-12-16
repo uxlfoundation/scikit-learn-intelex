@@ -27,7 +27,9 @@ from onedal.tests.utils._dataframes_support import (
 )
 
 
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues("numpy,pandas", "cpu")
+)
 def test_sklearnex_import(dataframe, queue):
     """Test TSNE compatibility with different backends and queues, and validate sklearnex module."""
     from sklearnex.manifold import TSNE
@@ -128,7 +130,9 @@ def test_sklearnex_import(dataframe, queue):
         ),
     ],
 )
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues("numpy,pandas", "cpu")
+)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_tsne_functionality_and_edge_cases(
     X_generator,
@@ -161,8 +165,12 @@ def test_tsne_functionality_and_edge_cases(
         assert np.any(embedding != 0)
 
 
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize("init", ["pca", "random"])
+# Note: since sklearn1.2, the PCA initialization divides by standard deviations of components.
+# Since those will be zeros for constant data, it will end up producing NaNs, hence it's not tested.
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues("numpy,pandas", "cpu")
+)
+@pytest.mark.parametrize("init", ["random"])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_tsne_constant_data(init, dataframe, queue, dtype):
     from sklearnex.manifold import TSNE
@@ -180,7 +188,9 @@ def test_tsne_constant_data(init, dataframe, queue, dtype):
         assert np.all(np.isfinite(embedding))
 
 
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues("numpy,pandas", "cpu")
+)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_tsne_reproducibility(dataframe, queue, dtype):
     from sklearnex.manifold import TSNE
@@ -190,13 +200,15 @@ def test_tsne_reproducibility(dataframe, queue, dtype):
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     tsne_1 = TSNE(n_components=2, random_state=42).fit_transform(X_df)
     tsne_2 = TSNE(n_components=2, random_state=42).fit_transform(X_df)
-    # in case of dpctl.tensor.usm_ndarray convert to numpy array
+    # in case of dpnp.ndarray convert to numpy array
     tsne_1 = _as_numpy(tsne_1)
     tsne_2 = _as_numpy(tsne_2)
     assert_allclose(tsne_1, tsne_2, rtol=1e-5)
 
 
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues("numpy,pandas", "cpu")
+)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_tsne_complex_and_gpu_validation(dataframe, queue, dtype):
     from sklearnex.manifold import TSNE

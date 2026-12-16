@@ -24,13 +24,12 @@ import subprocess
 import sys
 import trace
 from contextlib import redirect_stdout
-from multiprocessing import Pipe, Process, get_context
+from multiprocessing import get_context
 
 import pytest
 from sklearn.base import BaseEstimator
 from sklearn.utils import all_estimators
 
-from daal4py.sklearn._utils import sklearn_check_version
 from onedal.tests.test_common import _check_primitive_usage_ban
 from onedal.tests.utils._dataframes_support import test_frameworks
 from sklearnex.base import oneDALEstimator
@@ -41,68 +40,44 @@ from sklearnex.tests.utils import (
     call_method,
     gen_dataset,
     gen_models_info,
+    is_preview_exempt,
 )
 
 TARGET_OFFLOAD_ALLOWED_LOCATIONS = [
     "_config.py",
     "_device_offload.py",
     "test",
-    "svc.py",
-    "svm" + os.sep + "_common.py",
+    "svm" + os.sep + "_base.py",
 ]
 
 _DESIGN_RULE_VIOLATIONS = {
     "IncrementalEmpiricalCovariance-score-call_validate_data": "must call clone of itself",
     "SVC(probability=True)-fit-call_validate_data": "SVC fit can use sklearn estimator",
     "NuSVC(probability=True)-fit-call_validate_data": "NuSVC fit can use sklearn estimator",
+    "NearestNeighbors-radius_neighbors-n_jobs_check": "radius_neighbors falls back to sklearn",
+    "NearestNeighbors-radius_neighbors_graph-n_jobs_check": "radius_neighbors_graph falls back to sklearn",
+    "NearestNeighbors(algorithm='brute')-radius_neighbors-n_jobs_check": "radius_neighbors falls back to sklearn",
+    "NearestNeighbors(algorithm='brute')-radius_neighbors_graph-n_jobs_check": "radius_neighbors_graph falls back to sklearn",
     "LogisticRegression-score-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression-fit-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression-predict-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression-predict_log_proba-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression-predict_proba-n_jobs_check": "uses daal4py for cpu in sklearnex",
-    "KNeighborsClassifier-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier-score-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier-predict-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier-predict_proba-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor-score-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor-predict-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors-radius_neighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors-radius_neighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "LocalOutlierFactor-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "LocalOutlierFactor-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "LocalOutlierFactor-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier(algorithm='brute')-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier(algorithm='brute')-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier(algorithm='brute')-score-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier(algorithm='brute')-predict-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier(algorithm='brute')-predict_proba-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsClassifier(algorithm='brute')-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor(algorithm='brute')-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor(algorithm='brute')-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor(algorithm='brute')-score-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor(algorithm='brute')-predict-n_jobs_check": "uses daal4py for cpu in onedal",
-    "KNeighborsRegressor(algorithm='brute')-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors(algorithm='brute')-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors(algorithm='brute')-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors(algorithm='brute')-radius_neighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors(algorithm='brute')-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "NearestNeighbors(algorithm='brute')-radius_neighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
-    "LocalOutlierFactor(novelty=True)-fit-n_jobs_check": "uses daal4py for cpu in onedal",
-    "LocalOutlierFactor(novelty=True)-kneighbors-n_jobs_check": "uses daal4py for cpu in onedal",
-    "LocalOutlierFactor(novelty=True)-kneighbors_graph-n_jobs_check": "uses daal4py for cpu in onedal",
     "LogisticRegression(solver='newton-cg')-score-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression(solver='newton-cg')-fit-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression(solver='newton-cg')-predict-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression(solver='newton-cg')-predict_log_proba-n_jobs_check": "uses daal4py for cpu in sklearnex",
     "LogisticRegression(solver='newton-cg')-predict_proba-n_jobs_check": "uses daal4py for cpu in sklearnex",
+    "LogisticRegressionCV-score-n_jobs_check": "reuses scikit-learn methods",
+    "LogisticRegressionCV-fit-n_jobs_check": "reuses scikit-learn methods",
+    "LogisticRegressionCV-predict-n_jobs_check": "reuses scikit-learn methods",
+    "LogisticRegressionCV-predict_log_proba-n_jobs_check": "reuses scikit-learn methods",
+    "LogisticRegressionCV-predict_proba-n_jobs_check": "reuses scikit-learn methods",
+    "DummyRegressor-fit-n_jobs_check": "default parameters use sklearn",
+    "DummyRegressor-predict-n_jobs_check": "default parameters use sklearn",
+    "DummyRegressor-score-n_jobs_check": "default parameters use sklearn",
+    "EmpiricalCovariance-mahalanobis-n_jobs_check": "reuses scikit-learn methods",
+    "EmpiricalCovariance-score-call_validate_data": "reuses scikit-learn methods",
 }
 
 
@@ -142,11 +117,12 @@ def _sklearnex_walk(func):
 
 def test_class_trailing_underscore_ban(monkeypatch):
     """Trailing underscores are defined for sklearn to be signatures of a fitted
-    estimator instance, sklearnex extends this to the classes as well"""
+    estimator instance, sklearnex extends this to the classes as well. Preview
+    estimators are only checked when preview mode is enabled."""
     monkeypatch.setattr(pkgutil, "walk_packages", _sklearnex_walk(pkgutil.walk_packages))
     estimators = all_estimators()  # list of tuples
     for name, obj in estimators:
-        if "preview" not in obj.__module__ and "daal4py" not in obj.__module__:
+        if not is_preview_exempt(obj) and "daal4py" not in obj.__module__:
             # properties also occur in sklearn, especially in deprecations and are expected
             # to error if queried and the estimator is not fitted
             assert all(
@@ -162,16 +138,22 @@ def test_all_estimators_covered(monkeypatch):
     """Check that all estimators defined in sklearnex are available in either the
     patch map or covered in special testing via SPECIAL_INSTANCES. The estimator
     must inherit sklearn's BaseEstimator and must not have a leading underscore.
-    The sklearnex.spmd and sklearnex.preview packages are not tested.
+    The sklearnex.spmd package is not tested, and neither is sklearnex.preview
+    unless preview mode is enabled.
     """
     monkeypatch.setattr(pkgutil, "walk_packages", _sklearnex_walk(pkgutil.walk_packages))
     estimators = all_estimators()  # list of tuples
     uncovered_estimators = []
     for name, obj in estimators:
-        # do nothing if defined in preview
-        if "preview" not in obj.__module__ and not (
-            any([issubclass(est, obj) for est in PATCHED_MODELS.values()])
-            or any([issubclass(est.__class__, obj) for est in SPECIAL_INSTANCES.values()])
+        if (
+            not is_preview_exempt(obj)
+            and "daal4py" not in obj.__module__
+            and not (
+                any([issubclass(est, obj) for est in PATCHED_MODELS.values()])
+                or any(
+                    [issubclass(est.__class__, obj) for est in SPECIAL_INSTANCES.values()]
+                )
+            )
         ):
             uncovered_estimators += [".".join([obj.__module__, name])]
 
@@ -183,11 +165,12 @@ def test_all_estimators_covered(monkeypatch):
 def test_oneDALEstimator_inheritance(monkeypatch):
     """All sklearnex estimators should inherit the oneDALEstimator class, sklearnex-only
     estimators should have it inherit oneDAL estimator one step before BaseEstimator in the
-    mro.  This is only strictly set for non-preview estimators"""
+    mro.  This is only strictly set for non-preview estimators, unless preview mode
+    is enabled"""
     monkeypatch.setattr(pkgutil, "walk_packages", _sklearnex_walk(pkgutil.walk_packages))
     estimators = all_estimators()  # list of tuples
     for name, obj in estimators:
-        if "preview" not in obj.__module__ and "daal4py" not in obj.__module__:
+        if not is_preview_exempt(obj) and "daal4py" not in obj.__module__:
             assert issubclass(
                 obj, oneDALEstimator
             ), f"{name} does not inherit the oneDALEstimator"
@@ -206,10 +189,9 @@ def test_frameworks_lazy_import(monkeypatch):
     """Check that all estimators defined in sklearnex do not actively
     load data frameworks which are not numpy or pandas.
     """
-    active = ["numpy", "pandas", "dpctl.tensor"]
+    active = ["numpy", "pandas", "dpnp"]
     # handle naming conventions for data frameworks in testing
-    frameworks = test_frameworks.replace("dpctl", "dpctl.tensor")
-    frameworks = frameworks.replace("array_api", "array_api_strict")
+    frameworks = test_frameworks.replace("array_api", "array_api_strict")
     lazy = ",".join([i for i in frameworks.split(",") if i not in active])
     if not lazy:
         pytest.skip("No lazily-imported data frameworks available in testing")
@@ -219,8 +201,8 @@ def test_frameworks_lazy_import(monkeypatch):
 
     filtered_modules = []
     for name, obj in estimators:
-        # do not test spmd or preview, as they are exempt
-        if "preview" not in obj.__module__ and "spmd" not in obj.__module__:
+        # spmd is always exempt, preview only while preview mode is off
+        if not is_preview_exempt(obj) and "spmd" not in obj.__module__:
             filtered_modules += [obj.__module__]
 
     modules = ",".join(filtered_modules)
@@ -492,11 +474,10 @@ def call_validate_data(text, estimator, method):
         "sklearnex.utils.validation",
         "validate_data",
     }, "sklearnex's validate_data should be called first"
-    assert (
-        (validate_data_calls[1] == {"sklearn.utils.validation", "validate_data"})
-        if sklearn_check_version("1.6")
-        else (validate_data_calls[1] == {"sklearn.base", "_validate_data"})
-    ), "sklearn's validate_data should be called second"
+    assert validate_data_calls[1] == {
+        "sklearn.utils.validation",
+        "validate_data",
+    }, "sklearn's validate_data should be called second"
     assert (
         valid_funcs.count("_check_feature_names") == 1
     ), "estimator should check feature names in validate_data"
@@ -520,7 +501,7 @@ def n_jobs_check(text, estimator, method):
 
     assert bool(count) == bool(
         n_jobs_count
-    ), f"verify if {method} should be in control_n_jobs' decorated_methods for {estimator}"
+    ), f"verify if {method} should be in 'control_n_jobs' decorated_methods for {estimator}"
 
 
 def runtime_property_check(text, estimator, method):

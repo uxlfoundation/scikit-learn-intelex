@@ -26,12 +26,11 @@ Several :doc:`GPU-supported algorithms <oneapi-gpu>`
 also provide distributed, multi-GPU computing capabilities via integration with |mpi4py|. The prerequisites
 match those of GPU computing, along with an MPI backend of your choice (`Intel MPI recommended
 <https://www.intel.com/content/www/us/en/developer/tools/oneapi/mpi-library.html>`_, available
-via the ``impi_rt`` python/conda package) and the |mpi4py| python package. If using |sklearnex|
-`installed from sources <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/INSTALL.md#build-from-sources>`_,
-ensure that the spmd_backend is built.
+via the ``impi_rt``  / ``impi-rt`` python/conda package) and the |mpi4py| python package. If using |sklearnex|
+:doc:`installed from sources <building-from-source>`, ensure that the SPMD backend is built.
 
 .. important::
-  SMPD mode requires the |mpi4py| package used at runtime to be compiled with the same MPI backend as the |sklearnex|, or with an ABI-compatible MPI backend. The PyPI and Conda distributions of |sklearnex| are both built with Intel's MPI as backend, which follows the MPICH ABI and hence require an |mpi4py| also built with either Intel's MPI, or with another MPICH-compatible MPI backend (such as MPICH itself) - versions of |mpi4py| built with Intel's MPI can be installed as follows:
+  SMPD mode requires the |mpi4py| package used at runtime to be compiled with the same MPI backend as the |sklearnex|, or with an ABI-compatible MPI backend. The PyPI and Conda distributions of |sklearnex| are both built with Intel's MPI as backend, which follows the MPICH ABI and hence require an |mpi4py| also built with either Intel's MPI, or with another MPICH-compatible MPI backend (such as MPICH itself) - versions of |mpi4py| compatible with Intel's MPI can be installed as follows:
 
     .. tabs::
         .. tab:: From conda-forge
@@ -39,19 +38,18 @@ ensure that the spmd_backend is built.
 
                 conda install -c conda-forge mpi4py mpi=*=impi
 
-        .. tab:: From Intel's conda channel
+        .. tab:: From PyPI
             ::
 
-                conda install -c https://software.repos.intel.com/python/conda/ -c conda-forge --override-channels mpi4py mpi=*=impi
+                pip install mpi4py impi-rt
 
-            .. warning:: Packages from the Intel channel are meant to be compatible with dependencies from ``conda-forge``, and might not work correctly in environments that have packages installed from the ``anaconda`` channel.
+            .. tip:: If the system has another MPI installation, one might want to set environment variable ``$MPI4PY_MPILIB`` (see :external+mpi4py:envvar:`mpi4py's documentation <MPI4PY_MPILIB>`) to point to the desired Intel MPI path to avoid clashes - for example, on Linux*, if using an offline installer with an activation script under ``/opt/intel/oneapi/setvars.sh``, one can set that variable as follows to use the system MPI:
 
-        .. tab:: From Intel's pip Index
-            ::
+                .. code-block:: bash
 
-                pip install --index-url https://software.repos.intel.com/python/pypi mpi4py impi_rt
+                    export MPI4PY_MPILIB="${I_MPI_ROOT}/lib/libmpi.so"
 
-  It also requires the MPI runtime executable (``mpiexec`` / ``mpirun``) to be from the same library that was used to compile |sklearnex| or from a compatible library. Intel's MPI runtime library is offered as a Python package ``impi_rt`` and will be installed together with the ``mpi4py`` package if executing the commands above, but otherwise, it can be installed separately from different distribution channels:
+  It also requires the MPI runtime executable (``mpiexec`` / ``mpirun``) to be from the same library that was used to compile |sklearnex| or from a compatible library. Intel's MPI runtime library is offered as a Python package ``impi_rt`` (conda) / ``impi-rt`` (PyPI) and will be installed together with the ``mpi4py`` package if executing the commands above, but otherwise, it can be installed separately from different distribution channels:
 
     .. tabs::
         .. tab:: From conda-forge
@@ -59,21 +57,10 @@ ensure that the spmd_backend is built.
 
                 conda install -c conda-forge impi_rt mpi=*=impi
 
-        .. tab:: From Intel's conda channel
-            ::
-
-                conda install -c https://software.repos.intel.com/python/conda/ -c conda-forge --override-channels impi_rt mpi=*=impi
-
         .. tab:: From PyPI
             ::
 
-                pip install impi_rt
-
-        .. tab:: From Intel's pip Index
-            ::
-
-                pip install --index-url https://software.repos.intel.com/python/pypi impi_rt
-
+                pip install impi-rt
 
   Using other MPI backends that are not MPICH-compatible (e.g. OpenMPI) requires building |sklearnex| from source with that backend, and using an |mpi4py| built with that same backend.
 
@@ -85,19 +72,12 @@ data on device without this may lead to a runtime error): ::
     export I_MPI_OFFLOAD=1
 
 SMPD-aware versions of estimators can be imported from the ``sklearnex.spmd`` module. Data should be distributed across multiple nodes as
-desired, and should be transferred to a |dpctl| or `dpnp <https://github.com/IntelPython/dpnp>`__ array before being passed to the estimator.
+desired, and should be transferred to a |dpnp_array| before being passed to the estimator.
 
-Note that SPMD estimators allow an additional argument ``queue`` in their ``.fit`` / ``.predict`` methods, which accept :obj:`dpctl.SyclQueue` objects. For example, while the signature for :obj:`sklearn.linear_model.LinearRegression.predict` would be
+.. important::
 
-.. code-block:: python
-
-    def predict(self, X): ...
-
-The signature for the corresponding predict method in ``sklearnex.spmd.linear_model.LinearRegression.predict`` is:
-
-.. code-block:: python
-
-    def predict(self, X, queue=None): ...
+    For classification problems (e.g. :obj:`~sklearn.linear_model.LogisticRegression`), each rank must have instances of every class,
+    as they will encode the 'y' variable independently with no coordination.
 
 Examples of SPMD usage can be found in the GitHub repository for the |sklearnex| under `examples/sklearnex <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/examples/sklearnex>`__.
 

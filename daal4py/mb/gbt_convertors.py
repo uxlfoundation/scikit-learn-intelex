@@ -19,7 +19,7 @@ import warnings
 from collections import deque
 from copy import deepcopy
 from tempfile import NamedTemporaryFile
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -115,6 +115,7 @@ class Node:
         default_left: bool,
         feature: int,
         value: float,
+        split_op: Optional[str] = None,
         n_children: int = 0,
         left_child: "Optional[Node]" = None,
         right_child: "Optional[Node]" = None,
@@ -126,6 +127,7 @@ class Node:
         self.default_left = default_left
         self.__feature = feature
         self.value = value
+        self.split_op = split_op
         self.n_children = n_children
         self.left_child = left_child
         self.right_child = right_child
@@ -153,12 +155,19 @@ class Node:
         feature = input_dict.get("split")
         if feature:
             feature = feature_names_to_indices[feature]
+        if is_leaf:
+            value = input_dict["leaf"]
+        else:
+            # XGBoost dumps its float32 thresholds as longer decimals, e.g.
+            # 0.99734545 as '0.997345448', so round back to the one it splits on
+            value = float(np.float32(input_dict["split_condition"]))
         return Node(
             cover=input_dict["cover"],
             is_leaf=is_leaf,
             default_left=default_left,
             feature=feature,
-            value=input_dict["leaf"] if is_leaf else input_dict["split_condition"],
+            value=value,
+            split_op=None if is_leaf else "<",
             n_children=n_children,
             left_child=left_child,
             right_child=right_child,
@@ -184,6 +193,10 @@ class Node:
             right_child = None
 
         is_leaf = "leaf_value" in tree
+        if not is_leaf and tree.get("decision_type", "<=") != "<=":
+            # '==' marks a categorical split, whose threshold is a category list
+            raise TypeError("Models with categorical features are not supported.")
+
         # get cover and value for leaf nodes or internal nodes
         cover = tree.get("leaf_count", 0) or tree.get("internal_count", 0)
         value = tree.get("leaf_value", 0) or tree.get("threshold", 0)
@@ -193,6 +206,7 @@ class Node:
             default_left=tree.get("default_left", 0),
             feature=tree.get("split_feature"),
             value=value,
+            split_op=None if is_leaf else "<=",
             n_children=n_children,
             left_child=left_child,
             right_child=right_child,
@@ -219,18 +233,18 @@ class Node:
             right_child = None
 
         value = this_node["leaf_value"] if is_leaf else this_node["threshold"]
+        split_op = None
         if not is_leaf:
-            comp = this_node["comparison_op"]
-            if comp == "<=":
-                value = float(np.nextafter(value, np.inf))
-            elif comp in [">", ">="]:
+            split_op = this_node["comparison_op"]
+            if split_op in (">", ">="):
+                # oneDAL always keeps the lower values in the left child, so
+                # swap the children and rewrite the split to match
                 left_child, right_child = right_child, left_child
                 default_left = not default_left
-                if comp == ">":
-                    value = float(np.nextafter(value, -np.inf))
-            elif comp != "<":
+                split_op = "<=" if split_op == ">" else "<"
+            elif split_op not in ("<", "<="):
                 raise TypeError(
-                    f"Model to convert contains unsupported split type: {comp}."
+                    f"Model to convert contains unsupported split type: {split_op}."
                 )
 
         return Node(
@@ -239,14 +253,32 @@ class Node:
             default_left=default_left,
             feature=this_node.get("split_feature_id"),
             value=value,
+            split_op=split_op,
             n_children=n_children,
             left_child=left_child,
             right_child=right_child,
         )
 
-    def get_value_closest_float_downward(self) -> np.float64:
-        """Get the closest exact fp value smaller than self.value"""
-        return np.nextafter(np.single(self.value), np.single(-np.inf))
+    def get_split_threshold(self) -> np.float32:
+        """Get the float32 threshold this node's split becomes in oneDAL
+
+        The node sends an observation left when 'x < value' or 'x <= value'
+        holds, whichever 'split_op' names; oneDAL sends it left when
+        'x <= threshold'. This returns the largest float32 that agrees with the
+        node for every float32 observation - float64 ones lying between it and
+        'value' do not survive the conversion.
+        """
+        # a rounded value that no longer goes left would take in observations
+        # that the split sends right
+        rounded = np.float32(self.value)
+        rounded_goes_left = (
+            float(rounded) <= self.value
+            if self.split_op == "<="
+            else float(rounded) < self.value
+        )
+        if rounded_goes_left:
+            return rounded
+        return np.nextafter(rounded, np.float32(-np.inf))
 
     def get_children(self) -> "Optional[Tuple[Node, Node]]":
         if not self.left_child or not self.right_child:
@@ -393,7 +425,7 @@ def get_gbt_model_from_tree_list(
     is_regression: bool,
     n_features: int,
     n_classes: int,
-    base_score: Optional[float] = None,
+    base_score: Optional[Union[float, List[float]]] = None,
 ):
     """Return a GBT Model from TreeList"""
 
@@ -412,18 +444,28 @@ def get_gbt_model_from_tree_list(
         else:
             tree_id = mb.create_tree(n_nodes=tree.n_nodes, class_label=class_label)
 
+        # Note: starting from xgboost>=3.1.0, multi-class classification models have
+        # vector-valued intercepts. Since oneDAL doesn't support these, it instead
+        # adds the scores to all of the terminal leafs in the first tree.
+        if isinstance(base_score, list) and counter <= n_classes:
+            intercept_add = base_score[counter - 1]
+        else:
+            intercept_add = 0.0
+
         if counter % n_iterations == 0:
             class_label += 1
 
         if tree.is_leaf:
-            mb.add_leaf(tree_id=tree_id, response=tree.value, cover=tree.cover)
+            mb.add_leaf(
+                tree_id=tree_id, response=tree.value + intercept_add, cover=tree.cover
+            )
             continue
 
         root_node = tree.root_node
         parent_id = mb.add_split(
             tree_id=tree_id,
             feature_index=root_node.feature,
-            feature_value=root_node.get_value_closest_float_downward(),
+            feature_value=root_node.get_split_threshold(),
             cover=root_node.cover,
             default_left=root_node.default_left,
         )
@@ -445,7 +487,7 @@ def get_gbt_model_from_tree_list(
             if node.is_leaf:
                 mb.add_leaf(
                     tree_id=tree_id,
-                    response=node.value,
+                    response=node.value + intercept_add,
                     cover=node.cover,
                     parent_id=node.parent_id,
                     position=node.position,
@@ -454,7 +496,7 @@ def get_gbt_model_from_tree_list(
                 parent_id = mb.add_split(
                     tree_id=tree_id,
                     feature_index=node.feature,
-                    feature_value=node.get_value_closest_float_downward(),
+                    feature_value=node.get_split_threshold(),
                     cover=node.cover,
                     default_left=node.default_left,
                     parent_id=node.parent_id,
@@ -468,7 +510,7 @@ def get_gbt_model_from_tree_list(
                     child.position = position
                     node_queue.append(child)
 
-    return mb.model(base_score=base_score)
+    return mb.model(base_score=base_score if isinstance(base_score, float) else None)
 
 
 def get_gbt_model_from_lightgbm(model: Any, booster=None) -> Any:
@@ -543,7 +585,18 @@ def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
 
     n_features = int(xgb_config["learner"]["learner_model_param"]["num_feature"])
     n_classes = int(xgb_config["learner"]["learner_model_param"]["num_class"])
-    base_score = float(xgb_config["learner"]["learner_model_param"]["base_score"])
+    # Note: base scores in XGBoost might be vector-valued starting from version 3.1.0.
+    # When this is the case, the 'base_score' attribute will be a JSON list, otherwise
+    # it will be a scalar. Note that in either case, it will be in the response scale.
+    base_score_str: str = xgb_config["learner"]["learner_model_param"]["base_score"]
+    if base_score_str.startswith("["):
+        base_score = json.loads(base_score_str)
+        if len(base_score) == 1:
+            base_score = base_score[0]
+        elif len(base_score) == 0:
+            base_score = 0.5
+    else:
+        base_score = float(base_score_str)
 
     is_regression = False
     objective_fun = xgb_config["learner"]["learner_train_param"]["objective"]
@@ -1075,10 +1128,12 @@ def get_gbt_model_from_treelite(
             class_ids, num_trees_per_class = np.unique(
                 model_json["class_id"], return_counts=True
             )
+            # classes without a single tree are absent from 'class_ids'
+            trees_per_class = dict(zip(class_ids.tolist(), num_trees_per_class.tolist()))
             max_tree_per_class = num_trees_per_class.max()
-            num_tree_add_per_class = max_tree_per_class - num_trees_per_class
             for class_ind in range(num_class):
-                for tree in range(num_tree_add_per_class[class_ind]):
+                num_tree_add = max_tree_per_class - trees_per_class.get(class_ind, 0)
+                for _ in range(num_tree_add):
                     add_empty_tree_to_treelite_json(model_json, class_ind)
 
         tree_class_orders = model_json["class_id"]

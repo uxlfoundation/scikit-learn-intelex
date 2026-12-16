@@ -17,29 +17,32 @@
 import warnings
 from functools import partial
 
-import numpy as np
-import scipy.sparse as sp
 from sklearn.base import clone
 from sklearn.covariance import EmpiricalCovariance as _sklearn_EmpiricalCovariance
+from sklearn.utils._array_api import get_namespace
 from sklearn.utils.validation import check_array, check_is_fitted
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
-from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
+from daal4py.sklearn._utils import is_sparse, sklearn_check_version
 from daal4py.sklearn.metrics import pairwise_distances
-from onedal._device_offload import support_input_format, support_sycl_format
 from onedal.covariance import EmpiricalCovariance as onedal_EmpiricalCovariance
 from onedal.utils._array_api import _is_numpy_namespace
+from onedal.utils.validation import _num_features
 from sklearnex import config_context
 
-from ..._config import get_config
-from ..._device_offload import dispatch, wrap_output_data
+from ..._device_offload import dispatch, support_input_format, wrap_output_data
 from ..._utils import PatchingConditionsChain, register_hyperparameters
 from ...base import oneDALEstimator
-from ...utils._array_api import _pinvh, enable_array_api, get_namespace, log_likelihood
+from ...utils._array_api import _pinvh, enable_array_api, log_likelihood
 from ...utils.validation import assert_all_finite, validate_data
+
+if sklearn_check_version("1.9"):
+    from sklearn.utils._array_api import check_same_namespace
 
 # This is a temporary workaround for issues with sklearnex._device_offload._get_host_inputs
 # passing kwargs with sycl queues with other host data will cause failures
+# Note: this wrapper could potentially be removed later if sklearn implements
+# array API support for this metric in their pairwise_distances class.
 _mahalanobis = support_input_format(partial(pairwise_distances, metric="mahalanobis"))
 
 
@@ -49,18 +52,13 @@ _mahalanobis = support_input_format(partial(pairwise_distances, metric="mahalano
 class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
     __doc__ = _sklearn_EmpiricalCovariance.__doc__
 
-    if sklearn_check_version("1.2"):
-        _parameter_constraints: dict = {
-            **_sklearn_EmpiricalCovariance._parameter_constraints,
-        }
+    _parameter_constraints: dict = {
+        **_sklearn_EmpiricalCovariance._parameter_constraints,
+    }
 
     def _set_covariance(self, covariance):
-        if not get_config()["use_raw_input"]:
-            if sklearn_check_version("1.6"):
-                covariance = check_array(covariance, ensure_all_finite=False)
-            else:
-                covariance = check_array(covariance, force_all_finite=False)
-            assert_all_finite(covariance)
+        covariance = check_array(covariance, ensure_all_finite=False)
+        assert_all_finite(covariance)
         # set covariance
         self.covariance_ = covariance
         # set precision
@@ -71,22 +69,14 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
 
     def _save_attributes(self):
         assert hasattr(self, "_onedal_estimator")
-        if not daal_check_version((2024, "P", 400)) and self.assume_centered:
-            xp, _ = get_namespace(self._onedal_estimator.location_)
-            location = self._onedal_estimator.location_[None, :]
-            self._onedal_estimator.covariance_ += xp.dot(location.T, location)
-            self._onedal_estimator.location_ = xp.zeros_like(
-                self._onedal_estimator.location_
-            )
         self._set_covariance(self._onedal_estimator.covariance_)
         self.location_ = self._onedal_estimator.location_
 
     _onedal_covariance = staticmethod(onedal_EmpiricalCovariance)
 
     def _onedal_fit(self, X, queue=None):
-        if not get_config()["use_raw_input"]:
-            xp, _ = get_namespace(X)
-            X = validate_data(self, X, dtype=[xp.float64, xp.float32])
+        xp, _ = get_namespace(X)
+        X = validate_data(self, X, dtype=[xp.float64, xp.float32])
 
         if X.shape[0] == 1:
             warnings.warn(
@@ -105,10 +95,10 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
             f"sklearn.covariance.{class_name}.{method_name}"
         )
         if method_name in ["fit", "mahalanobis"]:
-            (X,) = data
+            X = data[0]
             patching_status.and_conditions(
                 [
-                    (not sp.issparse(X), "X is sparse. Sparse input is not supported."),
+                    (not is_sparse(X), "X is sparse. Sparse input is not supported."),
                 ]
             )
             return patching_status
@@ -126,8 +116,7 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
         return precision
 
     def fit(self, X, y=None):
-        if sklearn_check_version("1.2"):
-            self._validate_params()
+        self._validate_params()
         dispatch(
             self,
             "fit",
@@ -141,12 +130,11 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
         return self
 
     @wrap_output_data
-    @support_sycl_format
     def score(self, X_test, y=None):
 
         check_is_fitted(self)
-        # Only covariance evaluated for get_namespace due to dpnp/dpctl
-        # support without array_api_dispatch
+        if sklearn_check_version("1.9"):
+            check_same_namespace(X_test, self, attribute="covariance_", method="score")
         xp, _ = get_namespace(X_test, self.covariance_)
 
         X = validate_data(
@@ -156,13 +144,10 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
             reset=False,
         )
 
-        location = self.location_
-        precision = self.get_precision()
-
         est = clone(self)
         est.set_params(assume_centered=True)
 
-        # test_cov is a numpy array, but calculated on device
+        # ensure test_cov shares X's namespace and device before log_likelihood
         test_cov = est.fit(X - self.location_).covariance_
         if not _is_numpy_namespace(xp):
             test_cov = xp.asarray(test_cov, device=X.device)
@@ -171,16 +156,15 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
         return res
 
     @wrap_output_data
-    @support_sycl_format
     def error_norm(self, comp_cov, norm="frobenius", scaling=True, squared=True):
         # equivalent to the sklearn implementation but written for array API
         # in the case of numpy-like inputs it will use sklearn's version instead.
         # This can be deprecated if/when sklearn makes the equivalent array API enabled.
-        # This includes a validate_data call and an unusual call to get_namespace in
-        # order to also support dpnp/dpctl without array_api_dispatch.
         check_is_fitted(self)
-        # Only covariance evaluated for get_namespace due to dpnp/dpctl
-        # support without array_api_dispatch
+        if sklearn_check_version("1.9"):
+            check_same_namespace(
+                comp_cov, self, attribute="covariance_", method="error_norm"
+            )
         xp, _ = get_namespace(comp_cov, self.covariance_)
         c_cov = validate_data(
             self,
@@ -216,22 +200,17 @@ class EmpiricalCovariance(oneDALEstimator, _sklearn_EmpiricalCovariance):
         return result
 
     # expose sklearnex pairwise_distances if mahalanobis distance eventually supported
-    @support_sycl_format
     def mahalanobis(self, X):
         # This must be done as ```support_input_format``` is insufficient for array API
         # support when attributes are non-numpy.
         check_is_fitted(self)
+        if sklearn_check_version("1.9"):
+            check_same_namespace(X, self, attribute="covariance_", method="mahalanobis")
         precision = self.get_precision()
         loc = self.location_[None, :]
         xp, _ = get_namespace(X, precision, loc)
         # do not check dtype, done in pairwise_distances
         X_in = validate_data(self, X, reset=False)
-
-        if not _is_numpy_namespace(xp) and isinstance(X_in, np.ndarray):
-            # corrects issues with respect to dpnp/dpctl support without array_api_dispatch
-            X_in = X
-            loc = xp.asarray(loc, device=X.device)
-            precision = xp.asarray(precision, device=X.device)
 
         with config_context(assume_finite=True):
             try:

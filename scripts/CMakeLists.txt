@@ -21,7 +21,6 @@ project("oneDAL python interface"
     HOMEPAGE_URL https://github.com/uxlfoundation/oneDAL
 )
 
-set(CMAKE_BUILD_TYPE Release)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -37,14 +36,14 @@ option(USING_LLD "Using LLD as linker" OFF)
 message(STATUS "USING_LLD:" ${USING_LLD})
 
 if(WIN32)
-    # hint CMake to get python from PYTHON env. variable if defined
-    if(DEFINED ENV{PYTHON})
-        set(PYTHON_EXECUTABLE $ENV{PYTHON})
-    endif()
     set(SDL_FLAGS "-GS -DynamicBase")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHsc /MD")
 elseif(UNIX)
-    set(SDL_FLAGS "-fstack-protector-strong -fPIC -D_FORTIFY_SOURCE=2 -Wformat -Wformat-security -fno-strict-overflow -fno-delete-null-pointer-checks")
+    if (${CMAKE_BUILD_TYPE} STREQUAL "Debug")
+        set(SDL_FLAGS "-fstack-protector-strong -fPIC -Wformat -Wformat-security -fno-strict-overflow -fno-delete-null-pointer-checks -fno-omit-frame-pointer")
+    else()
+        set(SDL_FLAGS "-fstack-protector-strong -fPIC -D_FORTIFY_SOURCE=2 -Wformat -Wformat-security -fno-strict-overflow -fno-delete-null-pointer-checks")
+    endif()
     if(APPLE)
         set(ONEDAL_PY_LINK_OPTIONS "-fwrapv")
         set(CMAKE_INSTALL_RPATH "@loader_path/../../../")
@@ -56,6 +55,9 @@ elseif(UNIX)
         endif()
         if(ADD_ONEDAL_RPATH)
             set(CMAKE_INSTALL_RPATH "${oneDAL_LIBRARY_DIR}:$ORIGIN/../../../")
+            if ((IFACE STREQUAL "dpc" OR IFACE STREQUAL "spmd_dpc") AND DEFINED ENV{MKLROOT})
+                set(CMAKE_INSTALL_RPATH "$ENV{MKLROOT}/lib:${CMAKE_INSTALL_RPATH}")
+            endif()
         else()
             set(CMAKE_INSTALL_RPATH "$ORIGIN/../../../")
         endif()
@@ -104,7 +106,35 @@ endif()
 
 message(STATUS "oneDAL_USE_PARAMETERS_LIB:" ${oneDAL_USE_PARAMETERS_LIB})
 
-find_package(pybind11 REQUIRED)
+option(SKLEARNEX_FREE_THREADING "Build for a free-threaded Python ABI" OFF)
+message(STATUS "SKLEARNEX_FREE_THREADING:" ${SKLEARNEX_FREE_THREADING})
+if(SKLEARNEX_FREE_THREADING)
+    if(CMAKE_VERSION VERSION_LESS 3.18)
+        message(FATAL_ERROR
+            "Free-threaded Python builds require CMake 3.18 or newer"
+        )
+    endif()
+    set(PYBIND11_FINDPYTHON ON)
+    # Python_EXECUTABLE and Python_ROOT_DIR are supplied by build_backend.py.
+    # FindPython treats them as hints, not requirements, and its own search
+    # prefers a system interpreter over the venv one driving the build - so on a
+    # host with both cp312 and cp314t installed it can still pick the wrong one.
+    # The SOABI check below is what actually makes this fatal rather than
+    # silently producing an unimportable extension.
+    find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+    if(DEFINED EXPECTED_PYTHON_SOABI AND EXPECTED_PYTHON_SOABI AND NOT Python_SOABI STREQUAL EXPECTED_PYTHON_SOABI)
+        message(FATAL_ERROR
+            "CMake selected Python ${Python_EXECUTABLE} with SOABI ${Python_SOABI}, "
+            "but the build was invoked from an interpreter with SOABI ${EXPECTED_PYTHON_SOABI}. "
+            "The resulting extension would not be importable."
+        )
+    endif()
+    message(STATUS "Python_EXECUTABLE:" ${Python_EXECUTABLE})
+    message(STATUS "Python_SOABI:" ${Python_SOABI})
+    find_package(pybind11 2.13 REQUIRED)
+else()
+    find_package(pybind11 REQUIRED)
+endif()
 
 if(IFACE STREQUAL "host")
     set(TARGET "_onedal_py_host")
@@ -134,6 +164,8 @@ if(IFACE STREQUAL "host")
     endif()
 
     if(SKLEARNEX_GCOV)
+        # Disable precompile headers as this causes issues in header coverage generation
+        set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
         if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM" OR CMAKE_CXX_COMPILER_ID MATCHES ".*Clang")
             if(WIN32)
                 set(CMAKE_CXX_FLAGS "/clang:--coverage ${CMAKE_CXX_FLAGS}")
@@ -167,7 +199,7 @@ elseif(IFACE_IS_DPC OR IFACE_IS_SPMD_DPC)
 
     if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
         set(CMAKE_CXX_FLAGS "-fsycl ${CMAKE_CXX_FLAGS}")
-        
+
     endif()
 
     if(CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
@@ -199,6 +231,8 @@ elseif(IFACE_IS_DPC OR IFACE_IS_SPMD_DPC)
     endif()
 
     if(SKLEARNEX_GCOV)
+        # Disable precompile headers as this causes issues in header coverage generation
+        set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
         if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM" AND WIN32)
             set(CMAKE_CXX_FLAGS "/clang:-Xarch_host /clang:--coverage ${CMAKE_CXX_FLAGS}")
             list(APPEND ONEDAL_LIBRARIES "clang_rt.profile-x86_64.lib")
@@ -231,16 +265,20 @@ pybind11_add_module(${TARGET} ${sources})
 
 set(EXTERNAL_INCLUDE_DIRECTORIES
     ${PYTHON_ONEDAL}../
-    ${oneDAL_INCLUDE_DIRS}
     ${PYTHON_INCLUDE_DIR}
     ${NUMPY_INCLUDE_DIRS}
 )
 
+# SYSTEM include suppresses deprecation warnings from oneDAL's vendored SYCL headers being promoted to errors.
+set(ONEDAL_SYSTEM_INCLUDE_DIRECTORIES
+    ${oneDAL_INCLUDE_DIRS}
+)
+
 # TODO: remove this workaround when oneDAL CMake config is fixed
 if(WIN32)
-list(APPEND EXTERNAL_INCLUDE_DIRECTORIES $ENV{DALROOT}/Library/include/dal $ENV{DALROOT}/include/dal)
+list(APPEND ONEDAL_SYSTEM_INCLUDE_DIRECTORIES $ENV{DALROOT}/Library/include $ENV{DALROOT}/Library/include/dal $ENV{DALROOT}/include/dal)
 else()
-list(APPEND EXTERNAL_INCLUDE_DIRECTORIES ${oneDAL_INCLUDE_DIRS}/dal)
+list(APPEND ONEDAL_SYSTEM_INCLUDE_DIRECTORIES ${oneDAL_INCLUDE_DIRS}/dal)
 endif()
 
 set(EXTERNAL_LINK_DIRECTORIES ${PYTHON_LIBRARY_DIR} ${oneDAL_LIBRARY_DIR})
@@ -257,6 +295,7 @@ target_link_libraries(${TARGET} PUBLIC ${EXTERNAL_LINK_LIBRARIES})
 target_compile_definitions(${TARGET} PUBLIC ${COMPILE_DEFINITIONS})
 target_link_directories(${TARGET} PRIVATE ${EXTERNAL_LINK_DIRECTORIES})
 target_include_directories(${TARGET} PRIVATE ${EXTERNAL_INCLUDE_DIRECTORIES})
+target_include_directories(${TARGET} SYSTEM PRIVATE ${ONEDAL_SYSTEM_INCLUDE_DIRECTORIES})
 
 message(STATUS "NUMPY_INCLUDE_DIRS:" ${NUMPY_INCLUDE_DIRS})
 
