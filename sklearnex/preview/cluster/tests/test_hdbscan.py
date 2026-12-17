@@ -722,12 +722,9 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     X[missing[3]] = [np.inf, -np.inf, 0]
     finite = np.setdiff1d(np.arange(len(X)), infinite + missing)
 
-    # scikit-learn is able to compute the centers of such data starting from 1.11
-    store_centers = "both" if sklearn_check_version("1.11") else None
-
     def fit(data):
         data = _convert_to_dataframe(data, sycl_queue=queue, target_df=dataframe)
-        hdbscan = HDBSCAN(algorithm=algorithm, store_centers=store_centers).fit(data)
+        hdbscan = HDBSCAN(algorithm=algorithm, store_centers="both").fit(data)
         return hdbscan
 
     result, finite_only = fit(X), fit(X[finite])
@@ -745,26 +742,32 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     n_non_finite = len(infinite) + len(missing)
     assert np.all(np.isinf(result._single_linkage_tree_["value"][-n_non_finite:]))
 
-    if store_centers:
-        # the centers only depend on the finite samples
-        for attribute in ("centroids_", "medoids_"):
-            assert_allclose(
-                _as_numpy(getattr(result, attribute)),
-                _as_numpy(getattr(finite_only, attribute)),
-                rtol=1e-6,
-            )
+    # the centers only depend on the finite samples
+    for attribute in ("centroids_", "medoids_"):
+        assert_allclose(
+            _as_numpy(getattr(result, attribute)),
+            _as_numpy(getattr(finite_only, attribute)),
+            rtol=1e-6,
+        )
 
 
-@pytest.mark.skipif(
-    sklearn_check_version("1.11"),
-    reason="scikit-learn computes the centers of non-finite data from 1.11",
+@pytest.mark.parametrize(
+    "n_samples,n_missing,min_samples",
+    [(1, 0, 1), (1, 3, 1), (2, 0, 3), (2, 3, 3), (0, 3, 1)],
 )
-@pytest.mark.allow_sklearn_fallback
-def test_hdbscan_non_finite_centers_fall_back():
-    """Before scikit-learn 1.11 its error on the centers of non-finite data is kept."""
-    X = _hierarchy_data()
-    X[3, 0] = np.nan
-    expected, result = _fit_both(X, store_centers="both")
+@pytest.mark.parametrize("allow_single_cluster", [False, True])
+def test_hdbscan_too_few_samples_errors(
+    n_samples, n_missing, min_samples, allow_single_cluster
+):
+    """Too few finite samples raise scikit-learn's errors without falling back."""
+    X = _hierarchy_data()[: n_samples + n_missing].copy()
+    X[n_samples:, 0] = np.nan
+    expected, result = _fit_both(
+        X,
+        min_cluster_size=2,
+        min_samples=min_samples,
+        allow_single_cluster=allow_single_cluster,
+    )
     _assert_same_error(expected, result)
 
 
@@ -859,20 +862,15 @@ def test_hdbscan_move_estimator_to(
     from sklearnex.preview.cluster import HDBSCAN
 
     X = _grouped_data()
-    attributes = ["labels_", "probabilities_"]
-    store_centers = None
+    attributes = ["labels_", "probabilities_", "centroids_", "medoids_"]
     if non_finite:
         X[0, 0] = np.inf
         X[1, 1] = np.nan
-    # before scikit-learn 1.11, centers of data with non-finite values fall back
-    if not non_finite or sklearn_check_version("1.11"):
-        store_centers = "both"
-        attributes += ["centroids_", "medoids_"]
 
     xp_in, _, device_in = get_namespace_and_device(array_input_like)
     X_in = move_to(X, xp=xp_in, device=device_in)
 
-    model = HDBSCAN(store_centers=store_centers, copy=True).fit(X_in)
+    model = HDBSCAN(store_centers="both", copy=True).fit(X_in)
 
     xp_move, _, device_move = get_namespace_and_device(array_move_like)
     model_moved = move_estimator_to(model, xp=xp_move, device=device_move)

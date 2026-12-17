@@ -62,6 +62,7 @@ from sklearn.utils.validation import check_array
 from daal4py.sklearn._n_jobs_support import control_n_jobs
 from daal4py.sklearn._utils import daal_check_version, is_sparse, sklearn_check_version
 from onedal._device_offload import _transfer_to_host
+from onedal.utils.validation import _num_samples
 
 from ..._device_offload import dispatch
 from ..._utils import PatchingConditionsChain
@@ -222,7 +223,6 @@ if daal_check_version((2026, "P", 300)):
     class HDBSCAN(oneDALEstimator, _sklearn_HDBSCAN):
         __doc__ = _sklearn_HDBSCAN.__doc__
 
-        # copied to keep 'control_n_jobs' from modifying scikit-learn's own constraints
         _parameter_constraints: dict = {**_sklearn_HDBSCAN._parameter_constraints}
 
         _onedal_hdbscan = staticmethod(onedal_HDBSCAN)
@@ -257,6 +257,17 @@ if daal_check_version((2026, "P", 300)):
             if non_finite is not None:
                 finite, infinite, missing = non_finite
                 X = xp.take(X, _move_indices(finite, xp, device), axis=0)
+
+            n_finite = _num_samples(X)
+            if n_finite == 1:
+                raise ValueError(
+                    "n_samples=1 while HDBSCAN requires more than one sample"
+                )
+            if self._min_samples > n_finite:
+                raise ValueError(
+                    f"min_samples ({self._min_samples}) must be at most the number of"
+                    f" samples in X ({n_finite})"
+                )
 
             metric, degree = _onedal_metric(
                 self.metric, self.metric_params, self.algorithm
@@ -376,40 +387,12 @@ if daal_check_version((2026, "P", 300)):
             if not dal_ready:
                 return patching_status
 
-            # only for the checks below, '_onedal_fit' validates the data
             try:
-                xp, _, _ = get_namespace_and_device(X)
-                X = check_array(X, dtype="numeric", ensure_all_finite=False)
-                non_finite = _non_finite_rows(X, xp)
+                check_array(X, dtype="numeric", ensure_all_finite=False)
             except (TypeError, ValueError):
                 patching_status.and_conditions(
                     [(False, "X does not pass the validation of scikit-learn.")]
                 )
-                return patching_status
-
-            n_finite = X.shape[0] if non_finite is None else len(non_finite[0])
-            min_samples = (
-                self.min_cluster_size if self.min_samples is None else self.min_samples
-            )
-            patching_status.and_conditions(
-                [
-                    (n_finite > 1, "X has fewer than two samples with finite values."),
-                    (
-                        min_samples <= n_finite,
-                        "min_samples is larger than the number of samples with finite "
-                        "values in X.",
-                    ),
-                    (
-                        # scikit-learn fails on this case before 1.11, see
-                        # https://github.com/scikit-learn/scikit-learn/pull/35734
-                        non_finite is None
-                        or self.store_centers is None
-                        or sklearn_check_version("1.11"),
-                        "Centers of data with missing values or infinites are not "
-                        "supported.",
-                    ),
-                ]
-            )
             return patching_status
 
         _onedal_cpu_supported = _onedal_supported
