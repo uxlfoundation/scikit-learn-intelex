@@ -815,9 +815,7 @@ def test_hdbscan_centers_formulas(
 
         costs = pairwise_distances(samples, metric=metric) @ weights
         (member,) = np.flatnonzero(np.all(samples == medoids[label], axis=1))
-        # a member within the float32 rounding of the smallest cost is as good
-        rtol = 1e-4 if dtype == np.float32 else _RTOL[dtype]
-        assert_allclose(costs[member], costs.min(), rtol=rtol)
+        assert member == costs.argmin()
 
 
 _ARRAYS_LIKE = (
