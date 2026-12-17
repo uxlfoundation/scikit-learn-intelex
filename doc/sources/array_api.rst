@@ -188,6 +188,7 @@ This function is only supported for the following estimators from the |sklearnex
 - :obj:`sklearnex.linear_model.IncrementalRidge`
 - :obj:`sklearn.cluster.DBSCAN`
 - :obj:`sklearn.cluster.KMeans`
+- :obj:`sklearn.decomposition.PCA`
 - :obj:`sklearn.neighbors.NearestNeighbors`
 - :obj:`sklearn.neighbors.KNeighborsRegressor`
 - :obj:`sklearn.neighbors.KNeighborsClassifier`

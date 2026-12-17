@@ -213,6 +213,9 @@ deselected_tests:
   # public API, and not defined by sklearnex.
   - cluster/tests/test_k_means.py::test_kmeans_tol_scaled_by_mean_feature_variance
 
+  # Spies on sklearn's Lloyd kernel, which is never called when dense KMeans runs in oneDAL
+  - cluster/tests/test_k_means.py::test_kmeans_blas_limited_in_openmp_loop
+
   # Logistic Regression coeffs change due to fix for loss scaling
   # (https://github.com/scikit-learn/scikit-learn/pull/26721)
   - feature_selection/tests/test_from_model.py::test_importance_getter[estimator0-named_steps.logisticregression.coef_]
