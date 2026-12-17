@@ -252,7 +252,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - 
      - Sparse data is not supported
@@ -333,6 +333,10 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Infinite values are not supported.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:
@@ -569,7 +573,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ```whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - 
      - Sparse data is not supported
@@ -638,6 +642,10 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Estimator is **only** available in :doc:`preview mode <preview>`. Infinite values are not supported.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:
@@ -822,7 +830,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - All parameters are supported except:
 
@@ -873,6 +881,10 @@ Other Tasks
      - All parameters are supported
      - Only dense data is supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
+   * - :obj:`sklearn.preprocessing.MaxAbsScaler`
+     - All parameters are supported
+     - Only dense data is supported.
+     - Infinite values are not supported.
    * - :obj:`sklearnex.basic_statistics.BasicStatistics`
      - All parameters are supported
      - Supported data formats:

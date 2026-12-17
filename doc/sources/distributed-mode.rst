@@ -43,11 +43,11 @@ via the ``impi_rt``  / ``impi-rt`` python/conda package) and the |mpi4py| python
 
                 pip install mpi4py impi-rt
 
-            .. tip:: If the system has another MPI installation, one might want to set environment variable ``$MPI4PY_LIBMPI`` to point to the desired Intel MPI path to avoid clashes - for example, on Linux*, if using an offline installer with an activation script under ``/opt/intel/oneapi/setvars.sh``, one can set that variable as follows to use the system MPI:
+            .. tip:: If the system has another MPI installation, one might want to set environment variable ``$MPI4PY_MPILIB`` (see :external+mpi4py:envvar:`mpi4py's documentation <MPI4PY_MPILIB>`) to point to the desired Intel MPI path to avoid clashes - for example, on Linux*, if using an offline installer with an activation script under ``/opt/intel/oneapi/setvars.sh``, one can set that variable as follows to use the system MPI:
 
                 .. code-block:: bash
 
-                    export MPI4PY_LIBMPI="${I_MPI_ROOT}/lib/libmpi.so"
+                    export MPI4PY_MPILIB="${I_MPI_ROOT}/lib/libmpi.so"
 
   It also requires the MPI runtime executable (``mpiexec`` / ``mpirun``) to be from the same library that was used to compile |sklearnex| or from a compatible library. Intel's MPI runtime library is offered as a Python package ``impi_rt`` (conda) / ``impi-rt`` (PyPI) and will be installed together with the ``mpi4py`` package if executing the commands above, but otherwise, it can be installed separately from different distribution channels:
 
@@ -78,18 +78,6 @@ desired, and should be transferred to a |dpnp_array| before being passed to the 
 
     For classification problems (e.g. :obj:`~sklearn.linear_model.LogisticRegression`), each rank must have instances of every class,
     as they will encode the 'y' variable independently with no coordination.
-
-Note that SPMD estimators allow an additional argument ``queue`` in their ``.fit`` / ``.predict`` methods, which accept :obj:`dpctl.SyclQueue` objects. For example, while the signature for :obj:`sklearn.linear_model.LinearRegression.predict` would be
-
-.. code-block:: python
-
-    def predict(self, X): ...
-
-The signature for the corresponding predict method in ``sklearnex.spmd.linear_model.LinearRegression.predict`` is:
-
-.. code-block:: python
-
-    def predict(self, X, queue=None): ...
 
 Examples of SPMD usage can be found in the GitHub repository for the |sklearnex| under `examples/sklearnex <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/examples/sklearnex>`__.
 
