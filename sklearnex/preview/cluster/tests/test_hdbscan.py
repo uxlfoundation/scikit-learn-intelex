@@ -724,7 +724,7 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     X[missing[3]] = [np.inf, -np.inf, 0]
     finite = np.setdiff1d(np.arange(len(X)), infinite + missing)
 
-    # scikit-learn computes the centers of such data from 1.11
+    # scikit-learn is able to compute the centers of such data starting from 1.11
     store_centers = "both" if sklearn_check_version("1.11") else None
 
     def fit(data):
