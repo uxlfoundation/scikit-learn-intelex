@@ -14,9 +14,11 @@
 # limitations under the License.
 # ===============================================================================
 
+import logging
+
 import numpy as np
 import pytest
-from sklearn.covariance import EmpiricalCovariance as EmpiricalCovariance_sklearn
+from sklearn.covariance import EmpiricalCovariance as _sklearn_EmpiricalCovariance
 
 from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
@@ -101,15 +103,17 @@ def test_sklearnex_import_covariance(
     [(1024, 64, False), (100, 10, False), (1025, 10, True), (100, 65, True)],
 )
 def test_small_data_fallback(
-    with_array_api, dataframe, queue, n_samples, n_features, uses_onedal
+    caplog, with_array_api, dataframe, queue, n_samples, n_features, uses_onedal
 ):
     X_np = np.random.default_rng(seed=123).random(size=(n_samples, n_features))
     X = _convert_to_dataframe(X_np, sycl_queue=queue, target_df=dataframe)
-    est = EmpiricalCovariance().fit(X)
+    with caplog.at_level(logging.DEBUG, logger="sklearnex"):
+        est = EmpiricalCovariance().fit(X)
+    ran_onedal = any("running accelerated version" in m for m in caplog.messages)
     array_api = dataframe in array_api_frameworks
-    assert hasattr(est, "_onedal_estimator") == (uses_onedal or array_api)
+    assert ran_onedal == (uses_onedal or array_api)
 
-    ref = EmpiricalCovariance_sklearn().fit(X_np)
+    ref = _sklearn_EmpiricalCovariance().fit(X_np)
     assert_allclose_numpy(est.covariance_, ref.covariance_)
     assert_allclose_numpy(est.location_, ref.location_)
     assert_allclose_numpy(est.get_precision(), ref.get_precision())
