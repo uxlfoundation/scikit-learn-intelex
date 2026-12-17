@@ -28,9 +28,11 @@ converting those models to class :obj:`daal4py.mb.GBTDAALModel` which offers fas
 
 .. figure:: model_builders_speedup.webp
     :align: center
+    :alt: daal4py prediction speedups over XGBoost range from 10.13x to 36.36x across four datasets.
 
-    Example speedups in predictions compared to prediction method in XGBoost
-    on Intel Xeon Platinum 8275CL (see `blog post <https://medium.com/intel-analytics-software/improving-the-performance-of-xgboost-and-lightgbm-inference-3b542c03447e>`__).
+    On Intel Xeon Platinum 8275CL, daal4py predictions were 36.36x faster on mortgage,
+    33.40x on airline, 10.13x on higgs, and 15.86x on msrank compared with XGBoost.
+    See the `benchmark blog post <https://medium.com/intel-analytics-software/improving-the-performance-of-xgboost-and-lightgbm-inference-3b542c03447e>`__.
 
 Model objects from other GBT libraries can be converted to this daal4py class through function
 :obj:`daal4py.mb.convert_model` in the model builders (``mb``) submodule, which can also convert

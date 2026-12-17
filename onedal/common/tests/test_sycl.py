@@ -146,3 +146,13 @@ def test_backend_device_id():
             assert (
                 i == backend_device.get_device_id()
             ), f"backend id does not match device_id: {i}"
+
+
+@pytest.mark.skipif(not backend.is_dpc, reason="requires dpc backend")
+@pytest.mark.parametrize(
+    "filter_string", [":", "::", "gpu:0,:", "cpu,::", "foo", "gpu:cpu", "cpu:0:1"]
+)
+def test_sycl_queue_malformed_filter_string(filter_string):
+    """malformed filter strings raise ValueError, matching dpctl"""
+    with pytest.raises(ValueError, match="Invalid filter string"):
+        backend.SyclQueue(filter_string)

@@ -70,6 +70,7 @@ header:
     # Specific files
     - 'LICENSE'
     - 'AGENTS.md'
+    - 'doc/llms.txt'
     # External copies of copyrighted work
     - 'onedal/datatypes/dlpack/dlpack.h'
   comment: never
