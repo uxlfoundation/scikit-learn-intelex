@@ -16,6 +16,7 @@
 
 import numpy as np
 import pytest
+from sklearn.covariance import EmpiricalCovariance as EmpiricalCovariance_sklearn
 
 from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
@@ -27,7 +28,6 @@ from onedal.tests.utils._dataframes_support import (
     get_dataframes_and_queues,
 )
 from onedal.tests.utils._device_selection import is_sycl_device_available
-from sklearnex import config_context
 from sklearnex.covariance import EmpiricalCovariance
 
 
@@ -100,13 +100,19 @@ def test_sklearnex_import_covariance(
     "n_samples,n_features,uses_onedal",
     [(1024, 64, False), (100, 10, False), (1025, 10, True), (100, 65, True)],
 )
-def test_small_data_fallback(dataframe, queue, n_samples, n_features, uses_onedal):
-    X = np.random.default_rng(seed=123).random(size=(n_samples, n_features))
-    X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+def test_small_data_fallback(
+    with_array_api, dataframe, queue, n_samples, n_features, uses_onedal
+):
+    X_np = np.random.default_rng(seed=123).random(size=(n_samples, n_features))
+    X = _convert_to_dataframe(X_np, sycl_queue=queue, target_df=dataframe)
+    est = EmpiricalCovariance().fit(X)
     array_api = dataframe in array_api_frameworks
-    with config_context(array_api_dispatch=array_api):
-        est = EmpiricalCovariance().fit(X)
     assert hasattr(est, "_onedal_estimator") == (uses_onedal or array_api)
+
+    ref = EmpiricalCovariance_sklearn().fit(X_np)
+    assert_allclose_numpy(est.covariance_, ref.covariance_)
+    assert_allclose_numpy(est.location_, ref.location_)
+    assert_allclose_numpy(est.get_precision(), ref.get_precision())
 
 
 @pytest.mark.skipif(
