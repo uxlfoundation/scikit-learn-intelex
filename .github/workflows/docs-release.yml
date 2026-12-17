@@ -119,8 +119,25 @@ jobs:
         git show "$GITHUB_SHA:.github/scripts/doc_release.sh" > "$RUNNER_TEMP/doc_release.sh"
         bash "$RUNNER_TEMP/doc_release.sh"
 
+    # Read from the workflow revision: a republished tag may predate llms.txt
+    - name: Stage llms.txt
+      run: |
+        llms_txt="$RUNNER_TEMP/llms.txt"
+        git show "$GITHUB_SHA:doc/llms.txt" > "$llms_txt"
+        prefix="https://uxlfoundation.github.io/scikit-learn-intelex/latest/"
+        for page in $(grep -oE "${prefix}[^)#]+\.html" "$llms_txt" | sed "s|^${prefix}||" | sort -u); do
+          markdown="${page%.html}.md"
+          if [[ -f "$TEMP_DOC_FOLDER/latest/$markdown" ]]; then
+            sed -i "s|${prefix}${page}|${prefix}${markdown}|g" "$llms_txt"
+          elif [[ ! -f "$TEMP_DOC_FOLDER/latest/$page" ]]; then
+            sed -i "\|${prefix}${page}|d" "$llms_txt"
+            echo "::warning::Dropped latest/$page from llms.txt; this release does not contain it."
+          fi
+        done
+        cp "$llms_txt" "$TEMP_DOC_FOLDER/llms.txt"
+
     - name: Upload artifact for GitHub Pages
-      uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
       with:
         path: ${{ env.TEMP_DOC_FOLDER }}
 

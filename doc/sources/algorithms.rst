@@ -262,7 +262,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - 
      - Sparse data is not supported
@@ -593,7 +593,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ```whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - 
      - Sparse data is not supported
@@ -850,7 +850,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - All parameters are supported except:
 
