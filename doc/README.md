@@ -37,11 +37,17 @@ To build Extension for scikit-Learn documentation locally:
    pandoc --version
    ```
 
-4. Go to the `doc` folder:
+4. Install the documentation dependencies:
+
+   ```shell
+   pip install -r requirements-doc.txt
+   ```
+
+5. Go to the `doc` folder:
 
 		cd doc
 
-5. Run `./build-doc.sh` to build HTML and Markdown in `_build/html`. To build only HTML, pass argument `--no-md`.
+6. Run `./build-doc.sh` to build HTML and Markdown in `_build/html`. To build only HTML, pass argument `--no-md`.
 
 The release workflow publishes a `.md` file alongside each `.html` page.
 It can be found via the HTML page's `rel="alternate"` link with type `text/markdown`
