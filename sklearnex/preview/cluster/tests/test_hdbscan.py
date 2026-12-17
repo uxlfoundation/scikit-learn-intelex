@@ -724,9 +724,12 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     X[missing[3]] = [np.inf, -np.inf, 0]
     finite = np.setdiff1d(np.arange(len(X)), infinite + missing)
 
+    # scikit-learn computes the centers of such data from 1.11
+    store_centers = "both" if sklearn_check_version("1.11") else None
+
     def fit(data):
         data = _convert_to_dataframe(data, sycl_queue=queue, target_df=dataframe)
-        hdbscan = HDBSCAN(algorithm=algorithm).fit(data)
+        hdbscan = HDBSCAN(algorithm=algorithm, store_centers=store_centers).fit(data)
         return hdbscan
 
     result, finite_only = fit(X), fit(X[finite])
@@ -743,6 +746,28 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     _assert_tree_structure(result._single_linkage_tree_)
     n_non_finite = len(infinite) + len(missing)
     assert np.all(np.isinf(result._single_linkage_tree_["value"][-n_non_finite:]))
+
+    if store_centers:
+        # the centers only depend on the finite samples
+        for attribute in ("centroids_", "medoids_"):
+            assert_allclose(
+                _as_numpy(getattr(result, attribute)),
+                _as_numpy(getattr(finite_only, attribute)),
+                rtol=1e-6,
+            )
+
+
+@pytest.mark.skipif(
+    sklearn_check_version("1.11"),
+    reason="scikit-learn computes the centers of non-finite data from 1.11",
+)
+@pytest.mark.allow_sklearn_fallback
+def test_hdbscan_non_finite_centers_fall_back():
+    """Before scikit-learn 1.11 its error on the centers of non-finite data is kept."""
+    X = _hierarchy_data()
+    X[3, 0] = np.nan
+    expected, result = _fit_both(X, store_centers="both")
+    _assert_same_error(expected, result)
 
 
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
@@ -839,12 +864,12 @@ def test_hdbscan_move_estimator_to(
 
     X = _grouped_data()
     attributes = ["labels_", "probabilities_"]
+    store_centers = None
     if non_finite:
         X[0, 0] = np.inf
         X[1, 1] = np.nan
-        store_centers = None
-    else:
-        # centers of data with non-finite values fall back to scikit-learn
+    # before scikit-learn 1.11, centers of data with non-finite values fall back
+    if not non_finite or sklearn_check_version("1.11"):
         store_centers = "both"
         attributes += ["centroids_", "medoids_"]
 

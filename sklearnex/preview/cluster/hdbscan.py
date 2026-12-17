@@ -400,8 +400,11 @@ if daal_check_version((2026, "P", 300)):
                         "values in X.",
                     ),
                     (
-                        # scikit-learn itself fails on this case
-                        non_finite is None or self.store_centers is None,
+                        # scikit-learn fails on this case before 1.11, see
+                        # https://github.com/scikit-learn/scikit-learn/pull/35734
+                        non_finite is None
+                        or self.store_centers is None
+                        or sklearn_check_version("1.11"),
                         "Centers of data with missing values or infinites are not "
                         "supported.",
                     ),
