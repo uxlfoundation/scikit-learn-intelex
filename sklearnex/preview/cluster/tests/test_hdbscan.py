@@ -67,10 +67,10 @@ _MIN_CLUSTER_SIZE = 5
 
 
 def _grouped_data(dtype=np.float64):
-    generator = np.random.default_rng(42)
+    rng = np.random.default_rng(42)
     X = np.concatenate(
         [
-            center + generator.normal(scale=0.05, size=(_GROUP_SIZE, len(center)))
+            center + rng.normal(scale=0.05, size=(_GROUP_SIZE, len(center)))
             for center in _CENTERS
         ]
     )
@@ -358,7 +358,7 @@ def _hierarchy_data(dtype=np.float64):
     Unlike '_grouped_data', its merge distances spread over a wide range, so that
     every parameter of the cluster selection has merges to act on.
     """
-    generator = np.random.default_rng(0)
+    rng = np.random.default_rng(0)
     groups = [
         ((0, 0, 0), 0.3, 60),
         ((3, 0, 1), 0.6, 60),
@@ -366,8 +366,8 @@ def _hierarchy_data(dtype=np.float64):
         ((4, 4, 4), 0.4, 40),
     ]
     X = np.concatenate(
-        [generator.normal(center, scale, size=(n, 3)) for center, scale, n in groups]
-        + [generator.uniform(-3, 7, size=(20, 3))]
+        [rng.normal(center, scale, size=(n, 3)) for center, scale, n in groups]
+        + [rng.uniform(-3, 7, size=(20, 3))]
     )
     return X.astype(dtype)
 
