@@ -239,7 +239,7 @@ Clustering
 
        - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
        - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
-       - ``metric_params`` with keys other than ``p``
+       - ``metric_params`` with ``w`` (weighted Minkowski distance)
        - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
 
        Estimator is **only** available in :doc:`preview mode <preview>`.
@@ -570,7 +570,7 @@ Clustering
 
        - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
        - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
-       - ``metric_params`` with keys other than ``p``
+       - ``metric_params`` with ``w`` (weighted Minkowski distance)
        - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
 
        Estimator is **only** available in :doc:`preview mode <preview>`.
