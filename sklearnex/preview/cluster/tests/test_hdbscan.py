@@ -518,8 +518,6 @@ def test_hdbscan_single_linkage_tree_structure(
     assert np.all(tree["value"] > 0)
 
 
-# The cosine distance is one minus a dot product, rounded to the absolute precision
-# of float32 however small the distance.
 _ATOL_COSINE = 1e-6
 
 _TREES = ("kd_tree", "ball_tree")
