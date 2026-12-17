@@ -258,17 +258,6 @@ if daal_check_version((2026, "P", 300)):
                 finite, infinite, missing = non_finite
                 X = xp.take(X, _move_indices(finite, xp, device), axis=0)
 
-            n_finite = _num_samples(X)
-            if n_finite == 1:
-                raise ValueError(
-                    "n_samples=1 while HDBSCAN requires more than one sample"
-                )
-            if self._min_samples > n_finite:
-                raise ValueError(
-                    f"min_samples ({self._min_samples}) must be at most the number of"
-                    f" samples in X ({n_finite})"
-                )
-
             metric, degree = _onedal_metric(
                 self.metric, self.metric_params, self.algorithm
             )
@@ -388,11 +377,29 @@ if daal_check_version((2026, "P", 300)):
                 return patching_status
 
             try:
-                check_array(X, dtype="numeric", ensure_all_finite=False)
+                xp, _, _ = get_namespace_and_device(X)
+                X = check_array(X, dtype="numeric", ensure_all_finite=False)
+                non_finite = _non_finite_rows(X, xp)
             except (TypeError, ValueError):
                 patching_status.and_conditions(
                     [(False, "X does not pass the validation of scikit-learn.")]
                 )
+                return patching_status
+
+            n_finite = _num_samples(X) if non_finite is None else len(non_finite[0])
+            min_samples = (
+                self.min_cluster_size if self.min_samples is None else self.min_samples
+            )
+            patching_status.and_conditions(
+                [
+                    (n_finite > 1, "X has fewer than two samples with finite values."),
+                    (
+                        min_samples <= n_finite,
+                        "min_samples is larger than the number of samples with finite "
+                        "values in X.",
+                    ),
+                ]
+            )
             return patching_status
 
         _onedal_cpu_supported = _onedal_supported

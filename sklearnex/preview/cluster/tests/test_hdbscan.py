@@ -756,10 +756,11 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     [(1, 0, 1), (1, 3, 1), (2, 0, 3), (2, 3, 3), (0, 3, 1)],
 )
 @pytest.mark.parametrize("allow_single_cluster", [False, True])
+@pytest.mark.allow_sklearn_fallback
 def test_hdbscan_too_few_samples_errors(
     n_samples, n_missing, min_samples, allow_single_cluster
 ):
-    """Too few finite samples raise scikit-learn's errors without falling back."""
+    """Too few finite samples fall back, so that scikit-learn raises its own error."""
     X = _hierarchy_data()[: n_samples + n_missing].copy()
     X[n_samples:, 0] = np.nan
     expected, result = _fit_both(
