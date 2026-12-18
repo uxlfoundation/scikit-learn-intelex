@@ -31,22 +31,26 @@ To build Extension for scikit-Learn documentation locally:
 2. Install the `scikit-learn-intelex` package.
 
 3. [Install the Pandoc executable](https://pandoc.org/installing.html) and
-   verify that `pandoc --version` works. Install the Python dependencies from
-   the repository root.
+   verify that `pandoc --version` works:
 
-		pip install -r requirements-doc.txt
+   ```shell
+   pandoc --version
+   ```
 
-4. Go to the `doc` folder:
+4. Install the documentation dependencies:
+
+   ```shell
+   pip install -r requirements-doc.txt
+   ```
+
+5. Go to the `doc` folder:
 
 		cd doc
 
-5. Run `./build-doc.sh` to build HTML and Markdown in `_build/html`.
+6. Run `./build-doc.sh` to build HTML and Markdown in `_build/html`. To build only HTML, pass argument `--no-md`.
 
 The release workflow publishes a `.md` file alongside each `.html` page.
-Find it via the HTML page's `rel="alternate"` link with type `text/markdown`
-or replace `.html` with `.md` in the page URL. Start at
+It can be found via the HTML page's `rel="alternate"` link with type `text/markdown`
+or by replacing `.html` with `.md` in the page URL. Start at
 [`latest/index.md`](https://uxlfoundation.github.io/scikit-learn-intelex/latest/index.md)
-for the documentation contents. Markdown links use the same relative paths
-for images as the HTML site, so keep the asset folders with a local copy.
-The Markdown search page links to the browser search.
-If a legacy tag fails Markdown conversion, its HTML release can still proceed.
+for the documentation contents.
