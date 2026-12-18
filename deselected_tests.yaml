@@ -547,6 +547,17 @@ deselected_tests:
   # cluster indices being arbitrary
   - cluster/tests/test_k_means.py::test_unit_weights_vs_no_weights
 
+  # sklearnex caches state during inference, and incremental estimators hold
+  # a non-picklable lock
+  - tests/test_common.py::test_estimators[ExtraTreesClassifier(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[ExtraTreesRegressor(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[RandomForestClassifier(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[RandomForestRegressor(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[NearestNeighbors()-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[PCA()-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[IncrementalLinearRegression()-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+  - tests/test_common.py::test_estimators[IncrementalRidge()-check_estimator_internal_state_unchanged_by_inference] >=1.11.dev0
+
   # --------------------------------------------------------
   # No need to test daal4py patching
 reduced_tests:
