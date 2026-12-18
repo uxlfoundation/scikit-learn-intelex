@@ -183,8 +183,8 @@ SPECIAL_INSTANCES = sklearn_clone_dict(
 )
 
 # brute force is a separate oneDAL method, and centers are extra oneDAL results
-if PREVIEW_ENABLED and daal_check_version((2026, "P", 300)):
-    from sklearnex.preview.cluster import HDBSCAN
+if daal_check_version((2026, "P", 300)):
+    from sklearnex.cluster import HDBSCAN
 
     for _instance in (HDBSCAN(algorithm="brute"), HDBSCAN(store_centers="both")):
         SPECIAL_INSTANCES[str(_instance)] = _instance

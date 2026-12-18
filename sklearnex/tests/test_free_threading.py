@@ -96,7 +96,7 @@ def _fit_and_predict(name):
     if name == "DBSCAN":
         return DBSCAN(eps=3.0).fit(X).labels_
     if name == "HDBSCAN":
-        from sklearnex.preview.cluster import HDBSCAN
+        from sklearnex.cluster import HDBSCAN
 
         return HDBSCAN(copy=True).fit(X).labels_
     if name == "RandomForestClassifier":
