@@ -46,7 +46,12 @@ from sklearn.utils.multiclass import check_classification_targets, type_of_targe
 from sklearn.utils.validation import check_array, check_is_fitted
 
 from daal4py.sklearn._n_jobs_support import control_n_jobs
-from daal4py.sklearn._utils import is_sparse, sklearn_check_version
+from daal4py.sklearn._utils import (
+    Version,
+    is_sparse,
+    sklearn_check_version,
+    sklearn_version,
+)
 from onedal.ensemble import ExtraTreesClassifier as onedal_ExtraTreesClassifier
 from onedal.ensemble import ExtraTreesRegressor as onedal_ExtraTreesRegressor
 from onedal.ensemble import RandomForestClassifier as onedal_RandomForestClassifier
@@ -65,24 +70,14 @@ if sklearn_check_version("1.9"):
     from sklearn.utils._array_api import get_namespace_and_device, move_to
 
 
-def _sklearn_maps_friedman_mse() -> bool:
-    """Check whether sklearn forests map ``criterion="friedman_mse"``.
-
-    Returns
-    -------
-    bool
-        True if the installed sklearn accepts the deprecated value and maps
-        it to ``"squared_error"``.
-    """
-    if not sklearn_check_version("1.9"):
-        return False
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FutureWarning)
-        est = _sklearn_RandomForestRegressor(criterion="friedman_mse")
-    return est.criterion == "squared_error"
-
-
-_SKLEARN_MAPS_FRIEDMAN_MSE = _sklearn_maps_friedman_mse()
+# sklearn maps criterion="friedman_mse" to "squared_error" from 1.9 until its
+# removal in 1.11. sklearn_check_version only compares the base version, so it
+# treats 1.11 dev builds (which still map the value) as 1.11. Compare the full
+# version against the first 1.11 release candidate instead: dev builds still
+# map, release candidates and 1.11 itself do not.
+_SKLEARN_MAPS_FRIEDMAN_MSE = sklearn_check_version("1.9") and Version(
+    sklearn_version
+) < Version("1.11rc0")
 
 __check_kwargs = {
     "dtype": None,
@@ -941,7 +936,7 @@ class ForestRegressor(BaseForest, _sklearn_ForestRegressor):
 
     @staticmethod
     def _check_criterion(criterion):
-        # Match sklearn, whose dev builds keep "friedman_mse" past its 1.11 removal date.
+        # Mapped from 1.9 until removal in 1.11; 1.11 dev builds still map it.
         if (
             _SKLEARN_MAPS_FRIEDMAN_MSE
             and isinstance(criterion, str)
