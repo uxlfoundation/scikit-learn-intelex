@@ -493,6 +493,7 @@ def _check_set_output_transform(est, method, X, estimator_name):
     est.set_output(transform="default")
 
 
+@pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize(
     "dataframe, queue", get_dataframes_and_queues("numpy,pandas", "cpu")
@@ -526,6 +527,7 @@ def test_standard_estimator_patching(caplog, dataframe, queue, dtype, estimator,
     _check_set_output_transform(est, method, X, estimator)
 
 
+@pytest.mark.allow_sklearn_fallback
 @pytest.mark.skipif(
     not _package_check_version("2.1", np.__version__),
     reason="Array API functionality requires more recent version of NumPy.",
@@ -622,6 +624,7 @@ def test_standard_estimator_patching_array_api(
         _check_set_output_transform(est, method, X, estimator)
 
 
+@pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize(
     "dataframe, queue", get_dataframes_and_queues("numpy,pandas", "cpu")
@@ -638,6 +641,7 @@ def test_special_estimator_patching(caplog, dataframe, queue, dtype, estimator, 
     _check_estimator_patching(caplog, dataframe, queue, dtype, est, method)
 
 
+@pytest.mark.allow_sklearn_fallback
 @pytest.mark.skipif(
     not _package_check_version("2.1", np.__version__),
     reason="Array API functionality requires more recent version of NumPy.",
