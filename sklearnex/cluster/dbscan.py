@@ -14,8 +14,6 @@
 # limitations under the License.
 # ===============================================================================
 
-import math
-import numbers
 import warnings
 
 from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
@@ -31,21 +29,7 @@ from .._utils import PatchingConditionsChain
 from ..base import oneDALEstimator
 from ..utils._array_api import enable_array_api
 from ..utils.validation import _check_sample_weight, validate_data
-
-# scikit-learn's names of the distances oneDAL computes, as oneDAL names them
-_METRIC_ALIASES = {
-    "euclidean": "euclidean",
-    "l2": "euclidean",
-    "manhattan": "manhattan",
-    "l1": "manhattan",
-    "cityblock": "manhattan",
-    "chebyshev": "chebyshev",
-    "minkowski": "minkowski",
-    "cosine": "cosine",
-}
-
-# oneDAL rejects an infinite degree and runs any other through 'pow'
-_MINKOWSKI_DEGREES = {1: "manhattan", 2: "euclidean", math.inf: "chebyshev"}
+from ._metrics import _METRIC_ALIASES, _onedal_minkowski
 
 # oneDAL computes only the euclidean distance before 2026.3
 _ONEDAL_HAS_METRICS = daal_check_version((2026, "P", 300))
@@ -81,12 +65,7 @@ def _onedal_metric(metric, p, metric_params):
         p = metric_params["p"]
     if name != "minkowski":
         return name, 2.0
-    # scikit-learn raises for 'p=None' and warns for 'p < 1'
-    if not isinstance(p, numbers.Real) or not p >= 1:
-        return None
-    if p in _MINKOWSKI_DEGREES:
-        return _MINKOWSKI_DEGREES[p], 2.0
-    return "minkowski", float(p)
+    return _onedal_minkowski(p)
 
 
 @enable_array_api
