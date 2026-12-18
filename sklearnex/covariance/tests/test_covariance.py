@@ -157,9 +157,7 @@ def test_small_data_fallback(
 )
 @pytest.mark.parametrize("n_samples,n_features", [(1024, 64), (100, 10)])
 def test_small_data_array_api(monkeypatch, dataframe, queue, n_samples, n_features):
-    assert _fit_and_check_onedal_run(
-        monkeypatch, dataframe, queue, n_samples, n_features
-    )
+    assert _fit_and_check_onedal_run(monkeypatch, dataframe, queue, n_samples, n_features)
 
 
 @pytest.mark.skipif(
