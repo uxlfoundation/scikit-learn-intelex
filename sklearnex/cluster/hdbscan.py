@@ -64,11 +64,11 @@ from daal4py.sklearn._utils import daal_check_version, is_sparse, sklearn_check_
 from onedal._device_offload import _transfer_to_host
 from onedal.utils.validation import _num_samples
 
-from ..._device_offload import dispatch
-from ..._utils import PatchingConditionsChain
-from ...base import oneDALEstimator
-from ...utils._array_api import base_move_estimator_to, enable_array_api
-from ...utils.validation import assert_all_finite, validate_data
+from .._device_offload import dispatch
+from .._utils import PatchingConditionsChain
+from ..base import oneDALEstimator
+from ..utils._array_api import base_move_estimator_to, enable_array_api
+from ..utils.validation import assert_all_finite, validate_data
 
 if sklearn_check_version("1.9"):
     from sklearn.utils._array_api import move_to

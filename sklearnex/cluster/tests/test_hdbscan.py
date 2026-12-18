@@ -105,7 +105,7 @@ def _fit_both(X, X_sklearn=None, **params):
     expected, result : HDBSCAN or Exception
         The fitted estimators, or what each of them raised.
     """
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     params.setdefault("copy", False)
     outcomes = []
@@ -179,7 +179,7 @@ def test_sklearnex_import_hdbscan(dataframe, queue, dtype):
 
 def test_hdbscan_centers_all_noise():
     """No cluster means no center, reported as scikit-learn reports it."""
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X = _grouped_data()
     # a cluster has to hold every sample to be kept, which none of the groups does
@@ -197,7 +197,7 @@ def test_hdbscan_centers_all_noise():
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_hdbscan_probabilities(dataframe, queue, dtype):
     """'probabilities_' must be a membership strength in the assigned cluster."""
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X_df = _convert_to_dataframe(
         _grouped_data(dtype), sycl_queue=queue, target_df=dataframe
@@ -260,7 +260,7 @@ def test_hdbscan_dbscan_clustering(dataframe, queue, metric, with_array_api):
 @pytest.mark.allow_sklearn_fallback
 def test_hdbscan_sparse_falls_back():
     """Sparse data is clustered by scikit-learn, which supports it."""
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     hdbscan = HDBSCAN(min_cluster_size=_MIN_CLUSTER_SIZE).fit(_csr_array(_grouped_data()))
     assert_groups_found(hdbscan.labels_)
@@ -449,7 +449,7 @@ def test_hdbscan_cluster_selection_parameters(
     an effect (scikit-learn/scikit-learn#33219), so there is no result to compare
     with and what the parameter guarantees is checked instead.
     """
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X_df = _convert_to_dataframe(_hierarchy_data(), sycl_queue=queue, target_df=dataframe)
     hdbscan = HDBSCAN(cluster_selection_method=cluster_selection_method, **params)
@@ -502,7 +502,7 @@ def test_hdbscan_single_linkage_tree_structure(
     dataframe, queue, algorithm, min_samples, dtype
 ):
     """'_single_linkage_tree_' must be a well-formed dendrogram of all the samples."""
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X = _hierarchy_data(dtype)
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
@@ -708,7 +708,7 @@ def test_hdbscan_non_finite_rows(dataframe, queue, algorithm, dtype):
     infinite value -2 with a strength of 0 and those with a NaN -3 with a NaN
     strength, and merges all of them last, at an infinite distance.
     """
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X = _hierarchy_data(dtype)
     infinite, missing = [7, 50, 130], [3, 99, 200, 201]
@@ -787,7 +787,7 @@ def test_hdbscan_centers_formulas(
     strengths, a medoid the sample that minimizes the strength-weighted sum of the
     distances to the others.
     """
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X = _hierarchy_data(dtype)
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
@@ -860,7 +860,7 @@ def test_hdbscan_move_estimator_to(
         and not dpnp_to_strict_working
     ):
         pytest.skip()
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X = _grouped_data()
     attributes = ["labels_", "probabilities_", "centroids_", "medoids_"]
@@ -911,7 +911,7 @@ def test_hdbscan_move_estimator_to(
 @pytest.mark.parametrize("array_move_like", _ARRAYS_LIKE)
 @pytest.mark.allow_sklearn_fallback
 def test_hdbscan_move_estimator_to_after_fallback(array_move_like, with_array_api):
-    from sklearnex.preview.cluster import HDBSCAN
+    from sklearnex.cluster import HDBSCAN
 
     X = _grouped_data()
     X[0, 0] = np.inf
