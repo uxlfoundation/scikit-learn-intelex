@@ -37,6 +37,9 @@ from .._utils import getFPType
 
 
 class GBTDAALBase(BaseEstimator, d4p.mb.GBTDAALBaseModel):
+
+    _parameter_constraints = {}
+
     def __init__(
         self,
         split_method="inexact",

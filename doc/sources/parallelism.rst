@@ -83,11 +83,13 @@ throughout it; on a free-threaded build the computations do overlap.
 Besides GIL usage in the |sklearnex|, there are other considerations with concurrent
 usage in Python threads, even if running under the Python GIL:
 
-- Internally, the number of threads for calls to estimator methods from
-  the |sklearnex| is managed through global variables - thus, if multiple
-  calls to estimators with different ``n_jobs`` are performed in parallel
-  through **Python threads**, there might be threading races that override
-  one another's configuration, potentially leading to process-wide crashes.
+- The number of threads used by the |onedal| is a single process-wide setting,
+  which ``n_jobs`` and ``threadpoolctl`` limits change for the duration of a call.
+  The |onedal| serializes these changes with a lock, so they don't corrupt one another,
+  but the most recent change applies to every computation running at that moment,
+  including those started from other **Python threads** with a different ``n_jobs``.
+  Calls made outside the main thread don't apply their ``n_jobs`` and use the
+  current process-wide setting.
 - The patched classes :obj:`sklearn.linear_model.LogisticRegression` and
   :obj:`sklearn.linear_model.LogisticRegressionCV` in particular are not
   suitable for parallel calls in Python threads regardless of the ``n_jobs``
@@ -119,17 +121,20 @@ Other considerations
 ====================
 
 .. note::
-    Environment variables such as ``OMP_NUM_THREADS``, ``MKL_NUM_THREADS``, ``OPENBLAS_NUM_THREADS``, and others used by
-    low-level parallelism libraries do not affect |sklearnex|, nor does the 
+    Environment variables such as ``MKL_NUM_THREADS``, ``OPENBLAS_NUM_THREADS``, and others used by
+    low-level parallelism libraries do not affect |sklearnex|, nor does the
     `mkl-service <https://github.com/IntelPython/mkl-service>`__ package.
+    ``OMP_NUM_THREADS`` is the exception described below.
 
 .. note::
     ``n_jobs`` has no effect if computations are performed on GPU.
 
 .. note::
-    ``threadpoolctl`` context has no effect on |sklearnex| threading if ``n_jobs`` is specified and non-negative.
-    If ``n_jobs`` is equal to `0` or not specified then the number from ``threadpoolctl`` is propagated to |sklearnex|.
-    If ``n_jobs`` is negative then the ``threadpoolctl``'s number will be ``max(1, n_threadpoolctl + n_jobs + 1)``.
+    If ``n_jobs`` is specified, it takes precedence over ``threadpoolctl`` limits. A negative ``n_jobs`` counts
+    back from the number of available CPUs as in |sklearn|, and ``n_jobs=0`` raises an error.
+    If ``n_jobs`` is not specified, |sklearnex| follows ``threadpoolctl`` limits set for all libraries or for
+    ``user_api="onedal"``, and also a lower OpenMP limit, such as the one :mod:`joblib` sets in its worker
+    processes or one set through ``OMP_NUM_THREADS``.
 
 .. note::
     |sklearnex| threading doesn't automatically avoid nested parallelism when used in conjunction with OpenMP and/or Python threads,
