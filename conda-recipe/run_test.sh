@@ -38,6 +38,7 @@ fi
 
 export SCIPY_ARRAY_API=1
 export MKL_CBWR=AUTO
+export SKLEARNEX_PREVIEW=1
 
 # Note: execute with argument --json-report in order to produce
 # a JSON report under folder '.pytest_reports'. Other arguments
