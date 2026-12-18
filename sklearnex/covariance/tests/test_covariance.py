@@ -14,8 +14,6 @@
 # limitations under the License.
 # ===============================================================================
 
-import logging
-
 import numpy as np
 import pytest
 from sklearn.covariance import EmpiricalCovariance as _sklearn_EmpiricalCovariance
@@ -103,13 +101,21 @@ def test_sklearnex_import_covariance(
     [(1024, 64, False), (100, 10, False), (1025, 10, True), (100, 65, True)],
 )
 def test_small_data_fallback(
-    caplog, with_array_api, dataframe, queue, n_samples, n_features, uses_onedal
+    monkeypatch, with_array_api, dataframe, queue, n_samples, n_features, uses_onedal
 ):
+    onedal_fit = EmpiricalCovariance._onedal_fit
+    ran_onedal = False
+
+    def tracked_onedal_fit(self, *args, **kwargs):
+        nonlocal ran_onedal
+        ran_onedal = True
+        return onedal_fit(self, *args, **kwargs)
+
+    monkeypatch.setattr(EmpiricalCovariance, "_onedal_fit", tracked_onedal_fit)
+
     X_np = np.random.default_rng(seed=123).random(size=(n_samples, n_features))
     X = _convert_to_dataframe(X_np, sycl_queue=queue, target_df=dataframe)
-    with caplog.at_level(logging.DEBUG, logger="sklearnex"):
-        est = EmpiricalCovariance().fit(X)
-    ran_onedal = any("running accelerated version" in m for m in caplog.messages)
+    est = EmpiricalCovariance().fit(X)
     array_api = dataframe in array_api_frameworks
     assert ran_onedal == (uses_onedal or array_api)
 
