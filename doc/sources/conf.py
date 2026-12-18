@@ -77,7 +77,8 @@ intersphinx_mapping = {
     "sklearn": ("https://scikit-learn.org/stable/", None),
     "dpctl": ("https://intelpython.github.io/dpctl/latest", None),
     "dpnp": ("https://intelpython.github.io/dpnp", None),
-    "mpi4py": ("https://mpi4py.readthedocs.io/en/stable/", None),
+    # TODO: switch this link to 'stable' once it includes $MPI4PY_MPILIB
+    "mpi4py": ("https://mpi4py.readthedocs.io/en/latest/", None),
     "xgboost": ("https://xgboost.readthedocs.io/en/stable/", None),
     "onedal": ("https://uxlfoundation.github.io/oneDAL/", None),
     # from scikit-learn, in case some object in sklearnex points to them:

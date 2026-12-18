@@ -37,6 +37,7 @@ if [ -z "${PYTHON}" ]; then
 fi
 
 export SCIPY_ARRAY_API=1
+export MKL_CBWR=AUTO
 
 # Note: execute with argument --json-report in order to produce
 # a JSON report under folder '.pytest_reports'. Other arguments
