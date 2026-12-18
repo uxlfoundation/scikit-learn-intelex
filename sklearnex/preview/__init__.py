@@ -14,4 +14,4 @@
 # limitations under the License.
 # ==============================================================================
 
-__all__ = ["decomposition", "linear_model", "preprocessing"]
+__all__ = ["cluster", "decomposition", "linear_model", "preprocessing"]
