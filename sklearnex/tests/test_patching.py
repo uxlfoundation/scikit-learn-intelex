@@ -648,6 +648,13 @@ def test_special_estimator_patching(caplog, dataframe, queue, dtype, estimator, 
 def test_special_estimator_patching_array_api(
     with_array_api, caplog, dataframe, queue, dtype, estimator, method
 ):
+    # Falls back to scikit-learn, with data transferred to NumPy and
+    # attributes left as such. Should be revisited once on-the-fly
+    # attribute movements are implemented.
+    # TODO: remove this once sklearn removes this argument (planned for sklearn1.11)
+    if "SVC(probability=True)" in estimator:
+        pytest.skip()
+
     # array API inputs (dpnp, array_api_strict) run with array_api_dispatch enabled
     # via the with_array_api fixture.
     est = SPECIAL_INSTANCES[estimator]
