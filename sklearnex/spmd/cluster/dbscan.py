@@ -26,15 +26,6 @@ class DBSCAN(DBSCAN_Batch):
     _onedal_dbscan = staticmethod(onedal_DBSCAN)
 
     # scikit-learn would cluster each rank's rows on their own, so there is no fallback
-    def _onedal_cpu_supported(self, method_name, *data):
-        ready = super()._onedal_cpu_supported(method_name, *data)
-        if not ready.get_status():
-            raise RuntimeError(
-                f"Method {method_name} in {self.__class__.__name__} is not supported "
-                f"with given inputs: {'; '.join(ready.messages)}"
-            )
-        return ready
-
     def _onedal_gpu_supported(self, method_name, *data):
         ready = super()._onedal_gpu_supported(method_name, *data)
         if not ready.get_status():

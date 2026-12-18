@@ -116,8 +116,12 @@ class DBSCAN(oneDALEstimator, _sklearn_DBSCAN):
                 sample_weight, X, dtype=[xp.float64, xp.float32]
             )
 
-        if self.metric_params and self.p is not None:
-            # scikit-learn's NearestNeighbors gives the same warning
+        if (
+            self.metric_params is not None
+            and "p" in self.metric_params
+            and self.p is not None
+        ):
+            # scikit-learn's DBSCAN gets the same warning from 'NearestNeighbors'
             warnings.warn(
                 "Parameter p is found in metric_params. "
                 "The corresponding parameter from __init__ is ignored.",

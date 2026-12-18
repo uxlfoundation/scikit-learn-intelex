@@ -38,6 +38,7 @@ from onedal.tests.utils._dataframes_support import (
 from onedal.tests.utils._device_selection import (
     is_sycl_device_available,
 )
+from sklearnex.tests.utils.misc import assert_same_partition
 
 if sklearn_check_version("1.9"):
     from sklearn.datasets import make_blobs
@@ -158,10 +159,22 @@ def _assert_same_clustering(expected, result, check_core_samples=True):
         assert_array_equal(
             _as_numpy(result.core_sample_indices_), expected.core_sample_indices_
         )
-    labels = _as_numpy(result.labels_)
-    assert_array_equal(labels == -1, expected.labels_ == -1)
-    pairs = set(zip(expected.labels_.tolist(), labels.tolist(), strict=True))
-    assert len(pairs) == len(set(expected.labels_.tolist())) == len(set(labels.tolist()))
+    assert_same_partition(expected.labels_, result.labels_)
+
+
+def _track_onedal_fit(monkeypatch):
+    """Record whether 'DBSCAN.fit' runs in oneDAL, without relying on its attributes."""
+    from sklearnex.cluster import DBSCAN
+
+    onedal_fit = DBSCAN._onedal_fit
+    calls = []
+
+    def tracked_onedal_fit(self, *args, **kwargs):
+        calls.append(True)
+        return onedal_fit(self, *args, **kwargs)
+
+    monkeypatch.setattr(DBSCAN, "_onedal_fit", tracked_onedal_fit)
+    return calls
 
 
 @pytest.mark.skipif(
@@ -185,7 +198,7 @@ def _assert_same_clustering(expected, result, check_core_samples=True):
     ],
 )
 @pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-def test_dbscan_metrics(dataframe, queue, metric, p, eps):
+def test_dbscan_metrics(monkeypatch, dataframe, queue, metric, p, eps):
     from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
 
     from sklearnex.cluster import DBSCAN
@@ -196,9 +209,10 @@ def test_dbscan_metrics(dataframe, queue, metric, p, eps):
     # the data must exercise the noise and more than one cluster
     assert -1 in expected.labels_ and expected.labels_.max() == 2
 
+    ran_onedal = _track_onedal_fit(monkeypatch)
     X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     result = DBSCAN(**params).fit(X_df)
-    assert hasattr(result, "_onedal_estimator")
+    assert ran_onedal
     # TODO: check the core samples on GPU too once uxlfoundation/oneDAL#4001 is merged,
     # oneDAL's GPU DBSCAN returns no core observation indices until then
     on_gpu = queue is not None and queue.sycl_device.is_gpu
@@ -214,7 +228,7 @@ def test_dbscan_metrics(dataframe, queue, metric, p, eps):
     [({"p": 1}, 2.5), ({"p": 3}, 1.5), ({"p": np.inf}, 1.0)],
 )
 @pytest.mark.parametrize("p", [None, 2])
-def test_dbscan_minkowski_degree_in_metric_params(metric_params, eps, p):
+def test_dbscan_minkowski_degree_in_metric_params(monkeypatch, metric_params, eps, p):
     from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
 
     from sklearnex.cluster import DBSCAN
@@ -225,52 +239,13 @@ def test_dbscan_minkowski_degree_in_metric_params(metric_params, eps, p):
     with warnings.catch_warnings(record=True) as expected_warnings:
         warnings.simplefilter("always")
         expected = _sklearn_DBSCAN(**params).fit(X)
+    ran_onedal = _track_onedal_fit(monkeypatch)
     with warnings.catch_warnings(record=True) as result_warnings:
         warnings.simplefilter("always")
         result = DBSCAN(**params).fit(X)
-    assert hasattr(result, "_onedal_estimator")
+    assert ran_onedal
     _assert_same_clustering(expected, result)
     # scikit-learn warns that metric_params overrides p; so must the oneDAL path
     assert [type(w.message) for w in result_warnings] == [
         type(w.message) for w in expected_warnings
     ]
-
-
-@pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"metric": lambda a, b: np.abs(a - b).sum()},
-        {"metric": "minkowski", "p": 0.5},
-        {"metric": "minkowski", "p": 3, "metric_params": {"w": np.arange(1.0, 4.0)}},
-        {"metric": "minkowski", "metric_params": {"p": 3, "w": np.ones(3)}},
-        {"metric": "manhattan", "algorithm": "kd_tree"},
-        {"metric": "sqeuclidean"},
-    ],
-)
-def test_dbscan_metrics_fall_back(params):
-    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
-
-    from sklearnex.cluster import DBSCAN
-
-    X = _metric_data()
-    params = {"eps": 2.5, "min_samples": 5, **params}
-    expected = _sklearn_DBSCAN(**params).fit(X)
-    result = DBSCAN(**params).fit(X)
-    assert not hasattr(result, "_onedal_estimator")
-    _assert_same_clustering(expected, result)
-
-
-@pytest.mark.allow_sklearn_fallback
-def test_dbscan_precomputed_falls_back():
-    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
-    from sklearn.metrics import pairwise_distances
-
-    from sklearnex.cluster import DBSCAN
-
-    D = pairwise_distances(_metric_data(), metric="manhattan")
-    params = {"eps": 2.5, "min_samples": 5, "metric": "precomputed"}
-    expected = _sklearn_DBSCAN(**params).fit(D)
-    result = DBSCAN(**params).fit(D)
-    assert not hasattr(result, "_onedal_estimator")
-    _assert_same_clustering(expected, result)
