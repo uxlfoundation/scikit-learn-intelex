@@ -94,15 +94,27 @@ def test_sklearnex_import_covariance(
     assert_allclose_numpy(expected_means, result.location_)
 
 
-@pytest.mark.allow_sklearn_fallback
-@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
-@pytest.mark.parametrize(
-    "n_samples,n_features,uses_onedal",
-    [(1024, 64, False), (100, 10, False), (1025, 10, True), (100, 65, True)],
-)
-def test_small_data_fallback(
-    monkeypatch, with_array_api, dataframe, queue, n_samples, n_features, uses_onedal
-):
+def _fit_and_check_onedal_run(monkeypatch, dataframe, queue, n_samples, n_features):
+    """Fit EmpiricalCovariance, compare to scikit-learn, report if oneDAL ran.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to track calls to ``EmpiricalCovariance._onedal_fit``.
+    dataframe : str
+        Name of the input data framework.
+    queue : dpctl.SyclQueue or None
+        SYCL queue to place the input data on.
+    n_samples : int
+        Number of rows in the input data.
+    n_features : int
+        Number of columns in the input data.
+
+    Returns
+    -------
+    ran_onedal : bool
+        Whether ``fit`` used the oneDAL implementation.
+    """
     onedal_fit = EmpiricalCovariance._onedal_fit
     ran_onedal = False
 
@@ -116,13 +128,38 @@ def test_small_data_fallback(
     X_np = np.random.default_rng(seed=123).random(size=(n_samples, n_features))
     X = _convert_to_dataframe(X_np, sycl_queue=queue, target_df=dataframe)
     est = EmpiricalCovariance().fit(X)
-    array_api = dataframe in array_api_frameworks
-    assert ran_onedal == (uses_onedal or array_api)
 
     ref = _sklearn_EmpiricalCovariance().fit(X_np)
     assert_allclose_numpy(est.covariance_, ref.covariance_)
     assert_allclose_numpy(est.location_, ref.location_)
     assert_allclose_numpy(est.get_precision(), ref.get_precision())
+    return ran_onedal
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues("numpy,pandas"))
+@pytest.mark.parametrize(
+    "n_samples,n_features,uses_onedal",
+    [(1024, 64, False), (100, 10, False), (1025, 10, True), (100, 65, True)],
+)
+def test_small_data_fallback(
+    monkeypatch, dataframe, queue, n_samples, n_features, uses_onedal
+):
+    ran_onedal = _fit_and_check_onedal_run(
+        monkeypatch, dataframe, queue, n_samples, n_features
+    )
+    assert ran_onedal == uses_onedal
+
+
+# Array API inputs stay in oneDAL regardless of size.
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues(",".join(array_api_frameworks))
+)
+@pytest.mark.parametrize("n_samples,n_features", [(1024, 64), (100, 10)])
+def test_small_data_array_api(monkeypatch, dataframe, queue, n_samples, n_features):
+    assert _fit_and_check_onedal_run(
+        monkeypatch, dataframe, queue, n_samples, n_features
+    )
 
 
 @pytest.mark.skipif(
