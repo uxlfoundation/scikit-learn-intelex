@@ -139,9 +139,9 @@ def _assert_same_partition(expected, result):
 # 'probabilities_' against scikit-learn's, which computes them in float64
 _ATOL_PROBABILITIES = {np.float32: 1e-5, np.float64: 1e-8}
 
-# Before 2026.4 oneDAL's brute force left the squared Euclidean distances as norms
+# Before 2026.5 oneDAL's brute force left the squared Euclidean distances as norms
 # minus a dot product, which loses digits on small distances far from the origin.
-_BRUTE_FORCE_IS_PRECISE = daal_check_version((2026, "P", 400))
+_BRUTE_FORCE_IS_PRECISE = daal_check_version((2026, "P", 500))
 
 # Tied merges are not necessarily taken in scikit-learn's order, which can move a
 # few samples between a cluster and the noise on data without clear groups.
