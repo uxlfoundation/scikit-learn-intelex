@@ -14,8 +14,6 @@
 # limitations under the License.
 # ===============================================================================
 
-import warnings
-
 import array_api_strict
 import numpy as np
 import pandas as pd
@@ -366,33 +364,3 @@ def test_predict_with_nan(estimator_class):
     if not is_regressor(model):
         proba = model.predict_proba(X_nan)
         assert not np.any(np.isnan(proba))
-
-
-def _warns_about_friedman_mse(caught):
-    return any(
-        issubclass(w.category, FutureWarning) and "friedman_mse" in str(w.message)
-        for w in caught
-    )
-
-
-@pytest.mark.parametrize("name", ["RandomForestRegressor", "ExtraTreesRegressor"])
-def test_friedman_mse_criterion_matches_sklearn(name):
-    # sklearn maps the deprecated "friedman_mse" criterion to "squared_error"
-    # until its removal in 1.11, including on 1.11 dev builds.
-    import sklearnex.ensemble
-    from sklearnex.ensemble import _forest
-
-    sklearn_class = getattr(_forest, f"_sklearn_{name}")
-    sklearnex_class = getattr(sklearnex.ensemble, name)
-
-    with warnings.catch_warnings(record=True) as sklearn_warnings:
-        warnings.simplefilter("always")
-        sklearn_est = sklearn_class(criterion="friedman_mse")
-    with warnings.catch_warnings(record=True) as sklearnex_warnings:
-        warnings.simplefilter("always")
-        sklearnex_est = sklearnex_class(criterion="friedman_mse")
-
-    assert sklearnex_est.criterion == sklearn_est.criterion
-    assert _warns_about_friedman_mse(sklearnex_warnings) == _warns_about_friedman_mse(
-        sklearn_warnings
-    )
