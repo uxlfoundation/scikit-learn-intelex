@@ -127,7 +127,7 @@ def test_logistic_spmd_disjoint_classes(dataframe, queue):
 
     y_train = np.repeat([2, 5], 12)
     X_train = np.arange(2 * y_train.shape[0], dtype=np.float64).reshape(-1, 2)
-    
+
     # Test points are kept away from the decision boundary
     X_test = X_train[[0, 2, 4, 6, 17, 19, 21, 23]]
 
