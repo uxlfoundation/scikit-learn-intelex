@@ -74,11 +74,6 @@ data on device without this may lead to a runtime error): ::
 SMPD-aware versions of estimators can be imported from the ``sklearnex.spmd`` module. Data should be distributed across multiple nodes as
 desired, and should be transferred to a |dpnp_array| before being passed to the estimator.
 
-.. important::
-
-    For classification problems (e.g. :obj:`~sklearn.linear_model.LogisticRegression`), each rank must have instances of every class,
-    as they will encode the 'y' variable independently with no coordination.
-
 Examples of SPMD usage can be found in the GitHub repository for the |sklearnex| under `examples/sklearnex <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/examples/sklearnex>`__.
 
 To run on SPMD mode, first create a python file using SPMD estimators from ``sklearnex.spmd``, such as `linear_regression_spmd.py <https://github.com/uxlfoundation/scikit-learn-intelex/blob/main/examples/sklearnex/linear_regression_spmd.py>`__.

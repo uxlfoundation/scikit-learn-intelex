@@ -25,6 +25,7 @@ from onedal.tests.utils._dataframes_support import (
 )
 from sklearnex import config_context
 from sklearnex.tests.utils.spmd import (
+    _assert_spmd_classes_equal,
     _generate_classification_data,
     _generate_regression_data,
     _generate_statistic_data,
@@ -65,7 +66,6 @@ def test_knncls_spmd_gold(dataframe, queue):
             [-1.0, -1.0],
         ]
     )
-    # TODO: handle situations where not all classes are present on all ranks?
     y_train = np.array([0, 1, 0, 1, 0, 1, 0, 1, 0])
     X_test = np.array(
         [
@@ -169,6 +169,47 @@ def test_knncls_spmd_synthetic(
         _spmd_assert_allclose(spmd_indcs, batch_indcs)
         _spmd_assert_allclose(spmd_dists, batch_dists, rtol=tol, atol=tol)
     _spmd_assert_allclose(spmd_result, batch_result)
+
+
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
+)
+@pytest.mark.mpi
+def test_knncls_spmd_partial_classes(dataframe, queue):
+    from sklearnex.neighbors import KNeighborsClassifier as KNeighborsClassifier_Batch
+    from sklearnex.spmd.neighbors import KNeighborsClassifier as KNeighborsClassifier_SPMD
+
+    # NOTE: sorted labels give each rank a different subset of the classes
+    y_train = np.repeat([0, 1, 1, 2], 6)
+    X_train = np.arange(2 * y_train.shape[0], dtype=np.float64).reshape(-1, 2)
+    X_test = X_train[::3]
+
+    local_dpt_X_train = _convert_to_dataframe(
+        _get_local_tensor(X_train), sycl_queue=queue, target_df=dataframe
+    )
+    local_dpt_y_train = _convert_to_dataframe(
+        _get_local_tensor(y_train), sycl_queue=queue, target_df=dataframe
+    )
+    local_dpt_X_test = _convert_to_dataframe(
+        _get_local_tensor(X_test), sycl_queue=queue, target_df=dataframe
+    )
+
+    spmd_model = KNeighborsClassifier_SPMD(n_neighbors=1, algorithm="brute").fit(
+        local_dpt_X_train, local_dpt_y_train
+    )
+    batch_model = KNeighborsClassifier_Batch(n_neighbors=1, algorithm="brute").fit(
+        X_train, y_train
+    )
+
+    _assert_spmd_classes_equal(spmd_model.classes_, batch_model.classes_)
+    _spmd_assert_allclose(
+        spmd_model.predict(local_dpt_X_test), batch_model.predict(X_test)
+    )
 
 
 @pytest.mark.skipif(

@@ -24,6 +24,7 @@ from onedal.utils._array_api import _is_numpy_namespace
 from ...neighbors import KNeighborsClassifier as base_KNeighborsClassifier
 from ...neighbors import KNeighborsRegressor as base_KNeighborsRegressor
 from ...neighbors import NearestNeighbors as base_NearestNeighbors
+from .._global_classes import GlobalClassesMixin
 
 
 class BaseSPMDKNN:
@@ -31,7 +32,7 @@ class BaseSPMDKNN:
         raise ValueError("Cannot move SPMD estimators in the KNN family")
 
 
-class KNeighborsClassifier(BaseSPMDKNN, base_KNeighborsClassifier):
+class KNeighborsClassifier(GlobalClassesMixin, BaseSPMDKNN, base_KNeighborsClassifier):
     _onedal_estimator = onedal_KNeighborsClassifier
 
     def _onedal_predict(self, X, queue=None):
