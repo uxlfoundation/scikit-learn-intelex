@@ -171,8 +171,8 @@ class BaseForest(oneDALEstimator, ABC):
         # BaseForest.fit. oneDAL does not support multi-output, therefore
         # the logic can be hardcoded in comparison to scikit-learn's logic
         if hasattr(self, "classes_"):
-            self.n_classes_ = self.n_classes_[0]
-            self.classes_ = self.classes_[0]
+            self.classes_, y = self._sync_classes(self.classes_[0], y)
+            self.n_classes_ = self.classes_.shape[0]
 
         # conform to scikit-learn internal calculations
         if self.bootstrap:
@@ -699,8 +699,6 @@ class ForestClassifier(BaseForest, _sklearn_ForestClassifier):
         patching_status = super()._onedal_fit_ready(patching_status, X, y, sample_weight)
 
         if patching_status.get_status():
-            xp, is_array_api_compliant = get_namespace(y)
-
             try:
                 # properly verifies all non array API inputs without conversion
                 correct_target = type_of_target(y) in ["binary", "multiclass"]
@@ -708,6 +706,9 @@ class ForestClassifier(BaseForest, _sklearn_ForestClassifier):
                 # handle array API issues where type_of_target for 2D data
                 # which is not supported in type_of_target.
                 correct_target = _num_features(y, fallback_1d=True) == 1
+
+            # NOTE: counted over all ranks in SPMD so every rank takes the same branch
+            n_classes = self._get_classes(y).shape[0]
 
             patching_status.and_conditions(
                 [
@@ -717,15 +718,7 @@ class ForestClassifier(BaseForest, _sklearn_ForestClassifier):
                         "Only 'gini' criterion is supported.",
                     ),
                     (correct_target, "Only single output classification data supported"),
-                    (
-                        (
-                            xp.unique_values(y)
-                            if is_array_api_compliant
-                            else xp.unique(xp.asarray(y))
-                        ).shape[0]
-                        > 1,
-                        "Number of classes must be at least 2.",
-                    ),
+                    (n_classes > 1, "Number of classes must be at least 2."),
                 ]
             )
 
