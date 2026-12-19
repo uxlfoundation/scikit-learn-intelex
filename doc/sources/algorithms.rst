@@ -234,6 +234,16 @@ Clustering
        - ``metric`` != `'euclidean'` or `'minkowski'` with ``p`` != `2`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
      - Only dense data is supported
+   * - :obj:`sklearn.cluster.HDBSCAN`
+     - All parameters are supported except:
+
+       - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
+       - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric_params`` with ``w`` (weighted Minkowski distance)
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
+
+       Estimator is **only** available in :doc:`preview mode <preview>`.
+     - Only dense data is supported
 
 Dimensionality Reduction
 ************************
@@ -252,7 +262,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - 
      - Sparse data is not supported
@@ -567,6 +577,16 @@ Clustering
        - ``metric`` != `'euclidean'`
        - ``algorithm`` not in [`'brute'`, `'auto'`]
      - Only dense data is supported
+   * - :obj:`sklearn.cluster.HDBSCAN`
+     - All parameters are supported except:
+
+       - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
+       - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric_params`` with ``w`` (weighted Minkowski distance)
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
+
+       Estimator is **only** available in :doc:`preview mode <preview>`.
+     - Only dense data is supported
 
 Dimensionality Reduction
 ************************
@@ -585,7 +605,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ```whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - 
      - Sparse data is not supported
@@ -854,7 +874,7 @@ Dimensionality Reduction
 
        - ``svd_solver`` not in [`'full'`, `'covariance_eigh'`]
      - Sparse data is not supported
-     - 
+     - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - All parameters are supported except:
 
