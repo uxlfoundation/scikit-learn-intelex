@@ -32,11 +32,17 @@ reference solution is used by the oracle harness.
 | `sklearnex-parallel-search` | Run model selection with a device fallback policy | Run a three-fold grid search on CPU, check the policy in child processes, and verify that the caller's configuration is restored. |
 | `sklearnex-persist-pipeline` | Deploy a fitted pipeline to a batch job | Load the saved artifact in a new interpreter and compare accelerated inference on unseen data against a reference. |
 | `sklearnex-streaming-pca` | Fit from one-shot batches | Check accelerated incremental updates, sample count, and the learned projection with short first and last batches. |
+| `sklearnex-batch-launcher` | Enable acceleration from a scheduler | Run the same job with and without acceleration from another working directory, compare its JSON, and check exit status and backend. |
+| `sklearnex-patch-scope` | Try a selective patch in a notebook | Run nested scopes and check estimator identity and configuration helper restoration after ordinary and exceptional exits. |
+| `sklearnex-weighted-kmeans` | Segment with optional sample weights | Compare fitted centers and inertia and check the fit backend for weighted and unweighted requests. |
+| `sklearnex-pca-dataframe` | Feed PCA outputs into a dataframe workflow | Check feature names, row indexes, numerical parity, backend, and preservation of the caller's output configuration. |
+| `sklearnex-resume-regression` | Resume online training after a restart | Train through successive fresh interpreters and compare the checkpoint's sample count and predictions with a full-data reference. |
+| `sklearnex-knn-metric-routing` | Serve two nearest-neighbor metrics | Compare distances and row indexes with a reference and check the fit backend for each metric and dtype. |
 
 ## Run with Dokimi
 
 From an installed Dokimi checkout, set `TASKS` to the absolute path of
-`evaluation/harbor/tasks` in this checkout. Docker and an x86-64 Linux
+`tests/agent_evals/harbor/tasks` in this checkout. Docker and an x86-64 Linux
 environment are required. The images install a pinned CPU package stack at
 build time. The applications and verifiers run without network access.
 
@@ -68,14 +74,25 @@ harness supplies them.
 
 ## Compare package changes
 
-Give each arm its own copy of this task tree. Change only the Docker image
-recipe to install the candidate package or apply its Python changes. Preserve
-the task IDs, instructions, starter files, verifier, dependencies, hardware,
-model, and budgets across arms. Run the oracles on both copies before using
-a model, then record task-by-task pass rates, elapsed time, token usage and
-which package guidance the agent actually consulted. Run arms sequentially
-when using Dokimi's built-in Docker harness so the task image tags can be
-reused safely. Keep results outside this directory.
+For changes to the installed package, give each arm its own copy of this
+task tree and update the Docker image recipe to install the candidate.
+Preserve task IDs, instructions, starter files, verifiers, dependencies,
+hardware, model, and budgets. Run the oracles on all candidates. Run arms
+sequentially when task IDs share Docker image tags. To evaluate an installed
+Claude Code skill on the same package, use
+`--harnesses "docker-claude,docker-claude-skill:$SKILL_DIR"`, where
+`SKILL_DIR` contains a `SKILL.md`. The skill harness asks the agent to load
+the skill.
+
+Start with a small set representative of the surface being changed. For
+example, use migration and patch scope for patching, and sparse forest,
+DBSCAN, and metric routing for fallback diagnostics. Before landing a
+change, repeat the comparison on the full set. Record matched task and model
+outcomes, timeouts, input and output tokens, peak observed input per model
+call, and which guidance appeared in tool results. Record cache reads and
+writes separately from uncached input. Total spend per successful solution
+includes failed attempts, so report telemetry coverage alongside it. Keep
+results outside this directory.
 
 When adding a task, run its oracle and also verify that the untouched
 application receives reward zero. Use unseen inputs and actual application
