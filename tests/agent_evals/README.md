@@ -34,7 +34,7 @@ reference solution is used by the oracle harness.
 | `sklearnex-streaming-pca` | Fit from one-shot batches | Check accelerated incremental updates, sample count, and the learned projection with short first and last batches. |
 | `sklearnex-batch-launcher` | Enable acceleration from a scheduler | Run the same job with and without acceleration from another working directory, compare its JSON, and check exit status and backend. |
 | `sklearnex-patch-scope` | Try a selective patch in a notebook | Run nested scopes and check estimator identity and configuration helper restoration after ordinary and exceptional exits. |
-| `sklearnex-weighted-kmeans` | Segment with optional sample weights | Compare fitted centers and inertia and check the fit backend for weighted and unweighted requests. |
+| `sklearnex-weighted-kmeans` | Segment with optional sample weights | Compare fitted centers, inertia, and predictions with and without weights, and check acceleration for the unweighted fit. |
 | `sklearnex-pca-dataframe` | Feed PCA outputs into a dataframe workflow | Check feature names, row indexes, numerical parity, backend, and preservation of the caller's output configuration. |
 | `sklearnex-resume-regression` | Resume online training after a restart | Train through successive fresh interpreters and compare the checkpoint's sample count and predictions with a full-data reference. |
 | `sklearnex-knn-metric-routing` | Serve two nearest-neighbor metrics | Compare distances and row indexes with a reference and check the fit backend for each metric and dtype. |

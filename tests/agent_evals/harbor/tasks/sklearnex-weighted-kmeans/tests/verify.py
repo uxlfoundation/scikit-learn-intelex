@@ -37,21 +37,25 @@ def test_objective_and_dispatch(caplog, seed, clusters, weighted):
     )
     with caplog.at_level(logging.INFO, logger="sklearnex"):
         actual = train_segments(data, clusters, seed, weights)
-    assert is_patched_instance(actual)
-    expected_backend = (
-        "fallback to original Scikit-learn"
-        if weighted
-        else "running accelerated version on CPU"
-    )
-    messages = [record.getMessage() for record in caplog.records]
-    assert any(
-        "KMeans.fit:" in message and expected_backend.lower() in message.lower()
-        for message in messages
-    ), messages
+    if not weighted:
+        assert is_patched_instance(actual)
+        messages = [record.getMessage() for record in caplog.records]
+        assert any(
+            "KMeans.fit:" in message and "running accelerated version on CPU" in message
+            for message in messages
+        ), messages
     np.testing.assert_allclose(actual.inertia_, expected.inertia_, rtol=1e-7)
     np.testing.assert_allclose(
         sorted(actual.cluster_centers_.tolist()),
         sorted(expected.cluster_centers_.tolist()),
+        atol=1e-7,
+    )
+    anchor_points = centers[::4]
+    probes = anchor_points + rng.normal(scale=0.1, size=anchor_points.shape)
+    # Cluster labels can differ even when the assigned centers agree.
+    np.testing.assert_allclose(
+        actual.cluster_centers_[actual.predict(probes)],
+        expected.cluster_centers_[expected.predict(probes)],
         atol=1e-7,
     )
     np.testing.assert_array_equal(data, centers)

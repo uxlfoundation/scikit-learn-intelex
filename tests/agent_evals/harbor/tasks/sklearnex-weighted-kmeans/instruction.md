@@ -17,9 +17,11 @@ limitations under the License.
 # Keep sample weights when accelerating segmentation
 
 Our segmentation code accepts positive per-row weights. The current
-implementation ignores them. Make `segments.train_segments` fit a
-sklearnex KMeans estimator with the requested cluster count and seed.
-Keep the exact weighted objective when weights are provided and use
-accelerated fitting when weights are omitted. Return the fitted estimator
-so callers can predict cluster assignments for new rows. Keep inputs
-unchanged and use one initialization as the starter does.
+implementation ignores them. Update `segments.train_segments` to use
+accelerated sklearnex KMeans fitting when weights are omitted. For weighted
+requests, preserve the exact weighted objective. If the installed sklearnex
+cannot predict after a weighted fit, use scikit-learn KMeans for that path.
+
+Return a fitted estimator that can predict cluster assignments for new rows
+in both cases. Keep the signature, inputs, cluster count, seed, and single
+initialization unchanged.

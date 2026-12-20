@@ -30,10 +30,13 @@ cat > segments.py <<'SOLUTION'
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from sklearnex.cluster import KMeans
+from sklearn.cluster import KMeans
+from sklearnex.cluster import KMeans as AcceleratedKMeans
 
 
 def train_segments(data, clusters, seed, weights=None):
-    model = KMeans(n_clusters=clusters, random_state=seed, n_init=1)
+    # This package's KMeans cannot predict after a weighted fit falls back.
+    estimator = AcceleratedKMeans if weights is None else KMeans
+    model = estimator(n_clusters=clusters, random_state=seed, n_init=1)
     return model.fit(data, sample_weight=weights)
 SOLUTION
