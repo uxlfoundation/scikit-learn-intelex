@@ -791,6 +791,33 @@ def make_lgb_model(
             )
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_lgb_nan_only_at_prediction(dtype: type, sign: int) -> None:
+    """Route unseen NaNs like LightGBM on both sides of zero."""
+    X = sign * np.array([[1], [2], [3], [4]], dtype=dtype)
+    booster = lgb.train(
+        dict(
+            objective="regression",
+            min_data_in_leaf=1,
+            min_data_in_bin=1,
+            num_leaves=2,
+            learning_rate=1.0,
+            num_threads=1,
+            verbosity=-1,
+        ),
+        lgb.Dataset(X, label=[0, 0, 1, 1]),
+        num_boost_round=1,
+    )
+    root = booster.dump_model()["tree_info"][0]["tree_structure"]
+    assert root["missing_type"] == "None"
+    model = d4p.mb.convert_model(booster)
+    rows = np.array([[np.nan], [0.0], [sign * 4.0]], dtype=dtype)
+    np.testing.assert_allclose(
+        model.predict(rows), booster.predict(rows, num_threads=1), atol=1e-6
+    )
+
+
 @pytest.mark.parametrize("objective", ["regression", "gamma"])
 @pytest.mark.parametrize("sklearn_class", [False, True])
 @pytest.mark.parametrize("with_nan", [False, True])
