@@ -1,0 +1,27 @@
+# Copyright contributors to the oneDAL project
+# SPDX-License-Identifier: Apache-2.0
+
+version = "1.0"
+
+[metadata]
+difficulty = "medium"
+difficulty_explanation = "The application imports the estimator before the selective patch and serves two workloads in one process."
+level = "end_to_end"
+category = "data-science"
+tags = ["sklearnex", "migration", "pipeline", "patching"]
+
+[agent]
+timeout_sec = 150.0
+
+[verifier]
+timeout_sec = 60.0
+
+[environment]
+docker_image = "sklearnex-evals/sklearnex-migrate-pipeline:2026.2.0"
+build_timeout_sec = 300.0
+cpus = 2
+memory_mb = 2048
+storage_mb = 5120
+gpus = 0
+allow_internet = false
+network_mode = "none"

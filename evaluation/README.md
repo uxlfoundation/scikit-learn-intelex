@@ -1,0 +1,72 @@
+<!--
+Copyright contributors to the oneDAL project
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# AIReady user-workflow evaluations
+
+These tasks measure how coding agents use an installed Extension for
+scikit-learn in a user's project. Each task gives the agent a small
+application and a user request. The verifier runs the resulting application
+on its own inputs and checks predictions, process behavior, or the backend
+that handled an operation. The agent's workspace contains only the starter
+application. Dokimi copies in the verifier after the agent finishes. The
+reference solution is used by the oracle harness.
+
+| Task | User workflow | What the verifier runs |
+| --- | --- | --- |
+| `sklearnex-migrate-pipeline` | Adopt acceleration in an existing service | Fit a pipeline with missing values, check the forest and an unrelated PCA import, then predict on held-out data. |
+| `sklearnex-sparse-forest` | Serve dense and sparse inference | Send both inputs to the same model and check predictions, runtime backend, and preservation of the CSR input. |
+| `sklearnex-dbscan-fallback` | Diagnose why a request falls back | Compare clustering and noise assignments against scikit-learn and check the observed backend and blockers across parameter combinations. |
+| `sklearnex-parallel-search` | Run model selection with a device fallback policy | Run a three-fold grid search on CPU, check the policy in child processes, and verify that the caller's configuration is restored. |
+| `sklearnex-persist-pipeline` | Deploy a fitted pipeline to a batch job | Load the saved artifact in a new interpreter and compare accelerated inference on unseen data against a reference. |
+| `sklearnex-streaming-pca` | Fit from one-shot batches | Check accelerated incremental updates, sample count, and the learned projection with short first and last batches. |
+
+## Run with Dokimi
+
+From an installed Dokimi checkout, set `TASKS` to the absolute path of
+`evaluation/harbor/tasks` in this checkout. Docker and an x86-64 Linux
+environment are required. The images install a pinned CPU package stack at
+build time. The applications and verifiers run without network access.
+
+```sh
+python cli.py tasks list --tasks-root "$TASKS"
+
+python cli.py tasks run --tasks-root "$TASKS" --all \
+    --harnesses docker-oracle \
+    --output-dir results/sklearnex-oracle
+```
+
+The oracle applies `solution/solve.sh` to each task and runs the same verifier
+used for agent submissions. Expect all tasks to pass. Run the isolation
+probe and then measure the agent with a configured model provider:
+
+```sh
+python cli.py tasks run --tasks-root "$TASKS" --all \
+    --harnesses docker-probe --output-dir results/sklearnex-probe
+
+python cli.py tasks run --tasks-root "$TASKS" --all \
+    --harnesses docker-claude --model "$MODEL" --repeats 3 \
+    --output-dir results/sklearnex-agent
+```
+
+Set `MODEL` to a model available through your Claude Code provider. The
+agent needs provider access while solving. The verifier writes binary reward
+and a pytest log. Dokimi stores the solver trace and usage metrics when the
+harness supplies them.
+
+## Compare package changes
+
+Give each arm its own copy of this task tree. Change only the Docker image
+recipe to install the candidate package or apply its Python changes. Preserve
+the task IDs, instructions, starter files, verifier, dependencies, hardware,
+model, and budgets across arms. Run the oracles on both copies before using
+a model, then record task-by-task pass rates, elapsed time, token usage and
+which package guidance the agent actually consulted. Run arms sequentially
+when using Dokimi's built-in Docker harness so the task image tags can be
+reused safely. Keep results outside this directory.
+
+When adding a task, run its oracle and also verify that the untouched
+application receives reward zero. Use unseen inputs and actual application
+behavior in the verifier. Keep the scenario reproducible on CPU and place
+the verifier outside the environment build context.

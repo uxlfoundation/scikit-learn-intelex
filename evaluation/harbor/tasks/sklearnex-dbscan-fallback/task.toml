@@ -1,0 +1,27 @@
+# Copyright contributors to the oneDAL project
+# SPDX-License-Identifier: Apache-2.0
+
+version = "1.0"
+
+[metadata]
+difficulty = "hard"
+difficulty_explanation = "The service must distinguish multiple simultaneous blockers while keeping the customer-requested clustering semantics."
+level = "diagnosis"
+category = "data-science"
+tags = ["sklearnex", "diagnostics", "clustering", "fallback"]
+
+[agent]
+timeout_sec = 150.0
+
+[verifier]
+timeout_sec = 60.0
+
+[environment]
+docker_image = "sklearnex-evals/sklearnex-dbscan-fallback:2026.2.0"
+build_timeout_sec = 300.0
+cpus = 2
+memory_mb = 2048
+storage_mb = 5120
+gpus = 0
+allow_internet = false
+network_mode = "none"
