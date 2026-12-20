@@ -421,6 +421,14 @@ def get_patch_map() -> PatchMap:
 
 
 def get_patch_names() -> list[str]:
+    """List the names accepted by selective patching.
+
+    Returns
+    -------
+    names : list of str
+        Fully qualified names for the current environment, for example
+        ``"sklearn.linear_model.LogisticRegression"``.
+    """
     return list(get_patch_map().keys())
 
 
@@ -472,7 +480,7 @@ def patch_sklearn(
     global_patch: bool = False,
     preview: bool = False,
 ) -> None:
-    """Apply patching to the ``sklearn`` module.
+    """Apply patching before importing estimators from ``sklearn``.
 
     Patches the ``sklearn`` module from |sklearn| to make calls to the accelerated
     versions of estimators and functions from the |sklearnex|, either as a whole
@@ -481,8 +489,8 @@ def patch_sklearn(
     Parameters
     ----------
     name : str, list of str, or None
-        Names of the desired estimators to patch. Can pass a single instance name (e.g.
-        ``"sklearn.linear_model.LogisticRegression"``), or a list of names (e.g. ``["sklearn.linear_model.LogisticRegression", "sklearn.decomposition.PCA"]``).
+        One fully qualified name from `get_patch_names` (for example,
+        ``"sklearn.linear_model.LogisticRegression"``) or a list of those names.
 
         If ``None``, will patch all the supported estimators.
 
@@ -516,6 +524,7 @@ def patch_sklearn(
 
     See Also
     --------
+    get_patch_names : List names available for selective patching.
     is_patched_instance: To verify that an instance of an estimator is patched.
     unpatch_sklearn: To undo the patching.
 

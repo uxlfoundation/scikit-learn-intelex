@@ -392,4 +392,12 @@ class IncrementalPCA(oneDALEstimator, _sklearn_IncrementalPCA):
     fit.__doc__ = _sklearn_IncrementalPCA.fit.__doc__
     fit_transform.__doc__ = _sklearn_IncrementalPCA.fit_transform.__doc__
     transform.__doc__ = _sklearn_IncrementalPCA.transform.__doc__
-    partial_fit.__doc__ = _sklearn_IncrementalPCA.partial_fit.__doc__
+    if _sklearn_IncrementalPCA.partial_fit.__doc__ is not None:
+        partial_fit.__doc__ = _sklearn_IncrementalPCA.partial_fit.__doc__ + """
+        Notes
+        -----
+        The first batch must contain at least ``n_components`` rows when
+        ``n_components`` is set. For a stream with smaller initial batches,
+        buffer and concatenate them until you have enough rows, then call
+        ``partial_fit`` and continue with the remaining batches.
+        """

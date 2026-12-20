@@ -15,6 +15,16 @@
 # limitations under the License.
 # ==============================================================================
 
+"""Accelerate supported scikit-learn operations with oneDAL.
+
+Call ``patch_sklearn()`` before importing estimators from scikit-learn,
+or import an estimator directly from its ``sklearnex`` submodule. Use
+``get_patch_names()`` for the names accepted by selective patching.
+
+Set ``SKLEARNEX_VERBOSE=INFO`` before importing ``sklearnex`` to see the
+backend used by each call. Use ``DEBUG`` to see fallback reasons.
+"""
+
 import os
 
 from . import utils

@@ -130,6 +130,12 @@ def config_context(**new_config):  # numpydoc ignore=PR01,PR07
     -----
     All settings, not just those presently modified, will be returned to
     their previous values when the context manager is exited.
+
+    For scikit-learn meta-estimators such as ``GridSearchCV`` using joblib
+    workers, call ``sklearnex.patch_sklearn(name=[])`` before running the
+    search to propagate the configuration. This patches the configuration
+    helpers and leaves the estimator classes unchanged. Importing an
+    estimator directly from ``sklearnex`` does not patch those helpers.
     """
     old_config = get_config()
     set_config(**new_config)
