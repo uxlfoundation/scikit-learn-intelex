@@ -139,6 +139,13 @@ Package is also offered through other channels such as conda-forge. See all inst
 * [Release Notes](https://github.com/uxlfoundation/scikit-learn-intelex/releases)
 * [Medium Blog Posts](https://uxlfoundation.github.io/scikit-learn-intelex/latest/blogs.html)
 
+* [Agent skill for using `sklearnex`](.agents/skills/sklearnex-use/SKILL.md) for application integration and troubleshooting.
+
+  Codex discovers the skill when working in this checkout. For an application in
+  another repository, install the entire [skill directory](.agents/skills/sklearnex-use)
+  in the agent's skills directory. For example, put it in `.agents/skills/`
+  for Codex or `.claude/skills/` for Claude Code in the application repository.
+
 ### Extension and oneDAL
 
 Acceleration in patched scikit-learn classes is achieved by replacing calls to [scikit-learn](https://scikit-learn.org) with calls to oneDAL (oneAPI Data Analytics Library) behind the scenes:
