@@ -35,11 +35,20 @@ the [installation guide](https://uxlfoundation.github.io/scikit-learn-intelex/la
   `SKLEARNEX_VERBOSE=INFO`. A patched class can still fall back on an individual
   call. Preserve the caller's metric, weights, and input representation. See
   [Dispatch and devices](references/dispatch.md) for reasons and GPU setup.
-- **Compose estimators.** See [Pipelines and workers](references/pipelines.md)
-  for config propagation to joblib, pandas output, and loading a fitted
-  pipeline in a fresh process.
-- **Process streams or resume training.** See [Incremental training](references/incremental.md)
-  for preview PCA, batch boundaries, and checkpoints.
+- **Compose estimators.** With a directly imported sklearnex estimator
+  inside process-based `GridSearchCV`, call `patch_sklearn(name=[], verbose=False)`
+  before the search to patch configuration helpers. Keep `config_context`
+  around `search.fit` and verify the option inside a worker. See
+  [Pipelines and workers](references/pipelines.md) for details, pandas output,
+  and loading fitted pipelines.
+- **Process streams or resume training.** For preview
+  `sklearnex.preview.decomposition.IncrementalPCA`, buffer early batches
+  until the first `partial_fit` gets at least `n_components` rows. Feed
+  later non-empty batches, including a short tail, on versions that support
+  them. For a CPU checkpoint, load a trusted
+  `sklearnex.linear_model.IncrementalLinearRegression` if present, call
+  `partial_fit` with the newest batch and its original target shape, and
+  persist the estimator. See [Incremental training](references/incremental.md).
 
 Use the reference for the task at hand. Verify the requested behavior with the
 real estimator method, input type, and process or device used by the application.
