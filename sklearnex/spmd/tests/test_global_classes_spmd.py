@@ -31,6 +31,7 @@ from onedal.tests.utils._dataframes_support import (
 from sklearnex import config_context
 from sklearnex.base import oneDALEstimator
 from sklearnex.ensemble import RandomForestClassifier
+from sklearnex.linear_model import LogisticRegression
 from sklearnex.neighbors import KNeighborsClassifier
 from sklearnex.spmd import _global_classes
 from sklearnex.spmd._global_classes import GlobalClassesMixin
@@ -130,6 +131,23 @@ def test_batch_classifiers_use_global_classes(monkeypatch, estimator, dataframe,
     assert_array_equal(_as_numpy(est.classes_), [3, 7, 11])
     assert_array_equal(_as_numpy(result), y)
     assert proba.shape == (20, 3)
+
+
+def test_logistic_regression_support_check_uses_global_classes(monkeypatch):
+    X = np.arange(10, dtype=np.float64).reshape(-1, 2)
+    y = np.zeros(5, dtype=np.int64)
+    kwargs = {"solver": "newton-cg"}
+
+    # One local class is not binary classification without the other ranks
+    est = LogisticRegression(**kwargs)
+    assert not est._onedal_gpu_fit_supported("fit", X, y, None).get_status()
+
+    # The other rank holds the second class
+    _fake_union(monkeypatch, [[1]])
+    est = type("LogisticRegression", (GlobalClassesMixin, LogisticRegression), {})(
+        **kwargs
+    )
+    assert est._onedal_gpu_fit_supported("fit", X, y, None).get_status()
 
 
 @pytest.mark.mpi
