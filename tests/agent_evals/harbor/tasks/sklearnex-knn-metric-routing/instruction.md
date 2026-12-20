@@ -22,6 +22,7 @@ Euclidean. Update `retrieval.query_neighbors` to use the requested
 metric and Extension for scikit-learn. Preserve the two returned arrays
 (distances, row indices). Do not change the metric to get acceleration.
 
-Use accelerated fit for dense Euclidean data. For correlation, fall back
-to scikit-learn with the same metric. Handle both float32 and float64.
-The operations run on CPU. Keep the public function signature.
+Use accelerated fit for dense Euclidean data. For correlation, let
+sklearnex fall back to scikit-learn with the same metric. Operators use
+the `SKLEARNEX_VERBOSE=INFO` fit log to distinguish the two paths. Handle
+both float32 and float64 on CPU and keep the public function signature.
