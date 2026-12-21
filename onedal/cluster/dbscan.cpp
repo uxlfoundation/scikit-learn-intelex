@@ -85,6 +85,24 @@ struct params2desc {
 
 template <typename Policy, typename Task>
 void init_compute_ops(py::module_& m) {
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
+    using compute_hyperparams_t = dal::dbscan::detail::compute_parameters<Task>;
+    m.def("compute",
+          [](const Policy& policy,
+             const py::dict& params,
+             const compute_hyperparams_t& hyperparams,
+             const table& data,
+             const table& weights) {
+              using namespace dbscan;
+              using input_t = compute_input<Task>;
+
+              compute_ops_with_hyperparams ops(policy,
+                                               input_t{ data, weights },
+                                               params2desc{},
+                                               hyperparams);
+              return fptype2t{ method2t{ Task{}, ops } }(params);
+          });
+#endif // ONEDAL_VERSION >= 20260500
     m.def(
         "compute",
         [](const Policy& policy, const py::dict& params, const table& data, const table& weights) {
@@ -111,10 +129,27 @@ void init_compute_result(py::module_& m) {
         .DEF_ONEDAL_PY_PROPERTY(cluster_count, result_t);
 }
 
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
+template <typename Task>
+void init_compute_hyperparameters(py::module_& m) {
+    using compute_hyperparams_t = dal::dbscan::detail::compute_parameters<Task>;
+
+    py::class_<compute_hyperparams_t>(m, "compute_hyperparameters")
+        .def(py::init())
+        .def("set_cpu_kd_tree_max_column_count",
+             &compute_hyperparams_t::set_cpu_kd_tree_max_column_count)
+        .def("get_cpu_kd_tree_max_column_count",
+             &compute_hyperparams_t::get_cpu_kd_tree_max_column_count);
+}
+#endif // ONEDAL_VERSION >= 20260500
+
 ONEDAL_PY_TYPE2STR(dbscan::task::clustering, "clustering");
 
 ONEDAL_PY_DECLARE_INSTANTIATOR(init_compute_ops);
 ONEDAL_PY_DECLARE_INSTANTIATOR(init_compute_result);
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
+ONEDAL_PY_DECLARE_INSTANTIATOR(init_compute_hyperparameters);
+#endif // ONEDAL_VERSION >= 20260500
 
 // TODO:
 // change the name of module for all algos -> cluster.
@@ -131,6 +166,9 @@ ONEDAL_PY_INIT_MODULE(dbscan) {
 #else // ONEDAL_DATA_PARALLEL_SPMD
     ONEDAL_PY_INSTANTIATE(init_compute_ops, sub, policy_list, task_list);
     ONEDAL_PY_INSTANTIATE(init_compute_result, sub, task_list);
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
+    ONEDAL_PY_INSTANTIATE(init_compute_hyperparameters, sub, task_list);
+#endif // ONEDAL_VERSION >= 20260500
 #endif // ONEDAL_DATA_PARALLEL_SPMD
 }
 

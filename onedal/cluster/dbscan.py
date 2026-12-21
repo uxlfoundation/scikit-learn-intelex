@@ -18,6 +18,7 @@ import numpy as np
 
 from .._device_offload import supports_queue
 from ..common._backend import bind_default_backend
+from ..common.hyperparameters import get_hyperparameters
 from ..datatypes import from_table, to_table
 
 
@@ -61,7 +62,11 @@ class DBSCAN:
         X_table, sample_weight_table = to_table(X, sample_weight, queue=queue)
 
         params = self._get_onedal_params(X_table.dtype)
-        result = self.compute(params, X_table, sample_weight_table)
+        hparams = get_hyperparameters("dbscan", "compute")
+        if hparams is not None and not hparams.is_default:
+            result = self.compute(params, hparams.backend, X_table, sample_weight_table)
+        else:
+            result = self.compute(params, X_table, sample_weight_table)
 
         # 2d table but only 1d of information
         self.labels_ = from_table(result.responses, like=X)[:, 0]

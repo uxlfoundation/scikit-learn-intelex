@@ -23,13 +23,14 @@ from onedal.cluster import DBSCAN as onedal_DBSCAN
 from onedal.utils._array_api import _is_numpy_namespace
 
 from .._device_offload import dispatch
-from .._utils import PatchingConditionsChain
+from .._utils import PatchingConditionsChain, register_hyperparameters
 from ..base import oneDALEstimator
 from ..utils._array_api import enable_array_api
 from ..utils.validation import _check_sample_weight, validate_data
 
 
 @enable_array_api
+@register_hyperparameters({"fit": ("dbscan", "compute")})
 @control_n_jobs(decorated_methods=["fit"])
 class DBSCAN(oneDALEstimator, _sklearn_DBSCAN):
     __doc__ = _sklearn_DBSCAN.__doc__

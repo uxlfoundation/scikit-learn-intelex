@@ -125,6 +125,10 @@ if onedal_check_version(2025, 7, 0):
     hyperparameters_backend[("pca", "train")] = (
         lambda: backend.decomposition.dim_reduction.train_hyperparameters()
     )
+if onedal_check_version(2026, 5, 0):
+    hyperparameters_backend[("dbscan", "compute")] = (
+        lambda: backend.dbscan.clustering.compute_hyperparameters()
+    )
 
 hyperparameters_map: Dict[Tuple[str, str], HyperParameters] = {}
 
