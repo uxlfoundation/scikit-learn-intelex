@@ -14,6 +14,7 @@
 # limitations under the License.
 #===============================================================================
 
+# FindPython added the Development.Module component in CMake 3.18.
 cmake_minimum_required(VERSION 3.18 FATAL_ERROR)
 
 project("oneDAL python interface"
