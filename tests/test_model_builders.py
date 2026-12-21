@@ -805,6 +805,8 @@ def test_lgb_nan_only_at_prediction(dtype: type, sign: int) -> None:
             learning_rate=1.0,
             num_threads=1,
             verbosity=-1,
+            seed=123,
+            deterministic=True,
         ),
         lgb.Dataset(X, label=[0, 0, 1, 1]),
         num_boost_round=1,
