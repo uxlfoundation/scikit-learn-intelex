@@ -683,7 +683,7 @@ SPMD Support
 
 .. note::
 
-    SPMD estimators run on GPU only. Using them with data on a CPU device raises an error.
+    SPMD estimators run on GPU only. An operation dispatched to a CPU device raises an error.
 
 Classification
 **************
