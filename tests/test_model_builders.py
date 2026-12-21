@@ -18,6 +18,7 @@ import contextlib
 import gc
 import itertools
 import json
+import math
 import pickle
 import unittest
 import warnings
@@ -1383,6 +1384,83 @@ def test_catboost_binary_classification(
 
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("probability", [None, 0.0, 0.75, 1.0])
+def test_catboost_binary_probability_threshold(
+    dtype: type, probability: float | None
+) -> None:
+    """Check CatBoost labels at a decision threshold and on either side.
+
+    Parameters
+    ----------
+    dtype : type
+        Precision of the input features.
+    probability : float or None
+        Custom probability threshold, or None for CatBoost's default.
+    """
+    X = np.arange(32, dtype=dtype).reshape(-1, 1)
+    y = np.where(X[:, 0] < 16, "red", "blue")
+    booster = cb.CatBoostClassifier(
+        iterations=3, depth=2, thread_count=1, allow_writing_files=False, verbose=False
+    ).fit(X, y)
+    booster.set_probability_threshold(probability)
+    logit = -math.log(1 / probability - 1) if probability == 0.75 else 0.0
+    for bias in (logit - 1e-12, logit, logit + 1e-12, 1000.0, -1000.0):
+        booster.set_scale_and_bias(0.0, bias)
+        converted = d4p.mb.convert_model(booster)
+        np.testing.assert_array_equal(converted.classes_, booster.classes_)
+        np.testing.assert_array_equal(
+            converted.predict(X, return_labels=True), booster.predict(X)
+        )
+        np.testing.assert_array_equal(
+            converted.classes_[converted.predict(X)], booster.predict(X)
+        )
+        np.testing.assert_allclose(
+            converted.predict(X, raw_score=True),
+            booster.predict(X, prediction_type="RawFormulaVal"),
+        )
+        np.testing.assert_allclose(converted.predict_proba(X), booster.predict_proba(X))
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("unused_classes", [False, True])
+def test_catboost_multiclass_labels(unused_classes: bool) -> None:
+    """Check label order and persistence for a directly imported classifier.
+
+    Parameters
+    ----------
+    unused_classes : bool
+        Whether the booster declares classes that are absent from training.
+    """
+    X = np.arange(48, dtype=np.float64).reshape(-1, 1)
+    labels = [0, 2, 4] if unused_classes else ["red", "green", "blue"]
+    class_params = {"classes_count": 5} if unused_classes else {"class_names": labels}
+    y = np.repeat(labels, 16)
+    booster = cb.train(
+        cb.Pool(X, y),
+        params={
+            "loss_function": "MultiClass",
+            "depth": 3,
+            "thread_count": 1,
+            "allow_writing_files": False,
+            "verbose": False,
+        }
+        | class_params,
+        num_boost_round=8,
+    )
+    converted = pickle.loads(pickle.dumps(d4p.mb.convert_model(booster)))
+    np.testing.assert_array_equal(converted.classes_, labels)
+    np.testing.assert_array_equal(
+        converted.predict(X, return_labels=True),
+        booster.predict(X, prediction_type="Class").ravel(),
+    )
+    expected = booster.predict(X, prediction_type="Probability")
+    if unused_classes:
+        expected = expected[:, labels]
+    np.testing.assert_allclose(converted.predict_proba(X), expected, atol=1e-6)
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
 @pytest.mark.parametrize("grow_policy", ["SymmetricTree", "Lossguide"])
 @pytest.mark.parametrize("nan_mode", ["Forbidden", "Min", "Max"])
 @pytest.mark.parametrize("sklearn_class", [False, True])
@@ -1426,6 +1504,40 @@ def test_catboost_multiclass_classification(
         cb_model.predict(X_test, prediction_type="Class").reshape(-1),
         atol=1e-5,
         rtol=1e-5,
+    )
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("grow_policy", ["SymmetricTree", "Lossguide"])
+def test_catboost_per_feature_nan_mode(grow_policy: str) -> None:
+    """Compare splits with different NaN policies to CatBoost.
+
+    Parameters
+    ----------
+    grow_policy : str
+        CatBoost tree growth policy.
+    """
+    values = [np.nan, -2.0, -1.0, 1.0, 2.0]
+    X = np.array([(a, b) for a in values for b in values] * 4)
+    y = 8 * np.nan_to_num(X[:, 0], nan=7) + 5 * np.nan_to_num(X[:, 1], nan=-7)
+    model = cb.CatBoostRegressor(
+        nan_mode="Min",
+        per_float_feature_quantization=["0:nan_mode=Max"],
+        grow_policy=grow_policy,
+        depth=3,
+        iterations=8,
+        random_seed=123,
+        thread_count=1,
+        verbose=False,
+        allow_writing_files=False,
+    ).fit(X, y)
+
+    X_test = X[:25]
+    np.testing.assert_allclose(
+        d4p.mb.convert_model(model).predict(X_test),
+        model.predict(X_test, prediction_type="RawFormulaVal"),
+        rtol=1e-5,
+        atol=1e-5,
     )
 
 

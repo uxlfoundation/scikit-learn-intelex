@@ -94,16 +94,6 @@ class CatBoostModelData:
         else:
             return len(self.trees)
 
-    @property
-    def scale(self):
-        return self.__data["scale_and_bias"][0]
-
-    @property
-    def default_left(self):
-        dpo = self.__data["model_info"]["params"]["data_processing_options"]
-        nan_mode = dpo["float_features_binarization"]["nan_mode"]
-        return int(nan_mode.lower() == "min")
-
 
 class Node:
     """Helper class holding Tree Node information"""
@@ -412,6 +402,9 @@ def get_xgboost_params(booster):
 
 
 def get_catboost_params(booster):
+    if not booster.is_fitted():
+        raise RuntimeError("Model should be fitted before exporting to daal4py.")
+
     with NamedTemporaryFile() as fp:
         booster.save_model(fp.name, "json")
         fp.seek(0)
@@ -672,11 +665,8 @@ def __calc_node_weights_from_leaf_weights(weights):
     return result[::-1]
 
 
-def get_gbt_model_from_catboost(booster: Any) -> Any:
-    if not booster.is_fitted():
-        raise RuntimeError("Model should be fitted before exporting to daal4py.")
-
-    model = CatBoostModelData(get_catboost_params(booster))
+def get_gbt_model_from_catboost(booster: Any, dump: dict[str, Any]) -> tuple[Any, bool]:
+    model = CatBoostModelData(dump)
 
     if model.has_categorical_features:
         raise NotImplementedError(
@@ -699,7 +689,13 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
         else:
             raise TypeError("Multi-output models are not supported.")
 
-    if model.is_classification:
+    binary = model.n_classes == 2
+    scale, cb_bias = booster.get_scale_and_bias()
+    if binary:
+        # Keep the raw tree sum so the caller can apply CatBoost's scale and bias.
+        scale, cb_bias = 1.0, 0.0
+
+    if model.is_classification and not binary:
         mb = gbt_clf_model_builder(
             n_features=model.n_features,
             n_iterations=model.n_iterations,
@@ -716,7 +712,14 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
         if feature["borders"]:
             for feature_border in feature["borders"]:
                 splits.append(
-                    {"feature_index": feature["feature_index"], "value": feature_border}
+                    {
+                        "feature_index": feature["feature_index"],
+                        "value": feature_border,
+                        "default_left": not (
+                            feature["has_nans"]
+                            and feature["nan_value_treatment"] == "AsTrue"
+                        ),
+                    }
                 )
 
     # Note: catboost models might have a 'bias' (intercept) which gets added
@@ -726,7 +729,6 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
     # adds the intercept to every terminal node instead, by dividing it equally
     # among all trees. Usually, catboost would anyway set them to zero, but it
     # still allows setting custom intercepts.
-    cb_bias = booster.get_scale_and_bias()[1]
     add_intercept_to_each_node = isinstance(cb_bias, list)
     if add_intercept_to_each_node:
         cb_bias = np.array(cb_bias) / model.n_iterations
@@ -774,11 +776,11 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
             else:
                 root_node = CatBoostNode()
                 if model.is_classification and model.n_classes > 2:
-                    root_node.value = [value * model.scale for value in tree["value"]]
+                    root_node.value = [value * scale for value in tree["value"]]
                     if add_intercept_to_each_node:
                         root_node.value = add_vector_bias(root_node.value)
                 else:
-                    root_node.value = [tree["value"] * model.scale]
+                    root_node.value = [tree["value"] * scale]
             trees_explicit.append((root_node, n_nodes))
 
     tree_id = []
@@ -814,8 +816,6 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                     class_label += 1
                     count = 0
 
-            elif model.is_classification:
-                tree_id.append(mb.create_tree(n_nodes, 0))
             else:
                 tree_id.append(mb.create_tree(n_nodes))
 
@@ -831,7 +831,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                 if cur_tree_depth == 0:
                     mb.add_leaf(
                         tree_id=cur_tree_id,
-                        response=cur_tree_leaf_val[class_label] * model.scale
+                        response=cur_tree_leaf_val[class_label] * scale
                         + (cb_bias[class_label] if add_intercept_to_each_node else 0),
                         cover=cur_tree_leaf_weights[0],
                     )
@@ -849,7 +849,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                         tree_id=cur_tree_id,
                         feature_index=cur_level_split["feature_index"],
                         feature_value=cur_level_split["value"],
-                        default_left=model.default_left,
+                        default_left=cur_level_split["default_left"],
                         cover=root_weight,
                     )
                     prev_level_nodes = [root_id]
@@ -872,7 +872,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=0,
                                 feature_index=cur_level_split["feature_index"],
                                 feature_value=cur_level_split["value"],
-                                default_left=model.default_left,
+                                default_left=cur_level_split["default_left"],
                                 cover=cover_nodes,
                             )
                             # cur_level_node_index += 1
@@ -882,7 +882,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=1,
                                 feature_index=cur_level_split["feature_index"],
                                 feature_value=cur_level_split["value"],
-                                default_left=model.default_left,
+                                default_left=cur_level_split["default_left"],
                                 cover=cover_nodes,
                             )
                             # cur_level_node_index += 1
@@ -896,7 +896,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
                                 response=cur_tree_leaf_val[2 * last_level_node_num]
-                                * model.scale,
+                                * scale,
                                 parent_id=prev_level_nodes[last_level_node_num],
                                 position=0,
                                 cover=cur_tree_leaf_weights[2 * last_level_node_num],
@@ -904,7 +904,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
                                 response=cur_tree_leaf_val[2 * last_level_node_num + 1]
-                                * model.scale,
+                                * scale,
                                 parent_id=prev_level_nodes[last_level_node_num],
                                 position=1,
                                 cover=cur_tree_leaf_weights[2 * last_level_node_num + 1],
@@ -920,7 +920,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             ) * n_tree_each_iter + class_label
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
-                                response=cur_tree_leaf_val[left_index] * model.scale
+                                response=cur_tree_leaf_val[left_index] * scale
                                 + (
                                     cb_bias[class_label]
                                     if add_intercept_to_each_node
@@ -932,7 +932,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             )
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
-                                response=cur_tree_leaf_val[right_index] * model.scale
+                                response=cur_tree_leaf_val[right_index] * scale
                                 + (
                                     cb_bias[class_label]
                                     if add_intercept_to_each_node
@@ -944,7 +944,6 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             )
     else:
         shap_ready = False
-        scale = booster.get_scale_and_bias()[0]
         for class_label in range(n_tree_each_iter):
             for i in range(model.n_iterations):
                 root_node = trees_explicit[i][0]
@@ -956,7 +955,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                         tree_id=cur_tree_id,
                         feature_index=root_node.split["feature_index"],
                         feature_value=root_node.split["value"],
-                        default_left=model.default_left,
+                        default_left=root_node.split["default_left"],
                         cover=0.0,
                     )
                     nodes_queue = [(root_node, root_id)]
@@ -971,7 +970,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=0,
                                 feature_index=left_node.split["feature_index"],
                                 feature_value=left_node.split["value"],
-                                default_left=model.default_left,
+                                default_left=left_node.split["default_left"],
                                 cover=0.0,
                             )
                             nodes_queue.append((left_node, left_node_id))
@@ -997,7 +996,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=1,
                                 feature_index=right_node.split["feature_index"],
                                 feature_value=right_node.split["value"],
-                                default_left=model.default_left,
+                                default_left=right_node.split["default_left"],
                                 cover=0.0,
                             )
                             nodes_queue.append((right_node, right_node_id))
@@ -1028,10 +1027,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
     if all_trees_are_empty and not model.is_symmetric_tree:
         shap_ready = True
 
-    intercept = 0.0
-    if not add_intercept_to_each_node:
-        intercept = booster.get_scale_and_bias()[1]
-    return mb.model(base_score=intercept), shap_ready
+    return mb.model(base_score=0.0 if add_intercept_to_each_node else cb_bias), shap_ready
 
 
 def get_gbt_model_from_treelite(

@@ -144,6 +144,12 @@ Notes about computed results
   in SHAP contributions (SHAP interactions) with one fewer column (one fewer column and row) per observation.
 - Predictions for regression objectives are computed in the link scale only (what XGBoost calls "margin" and
   LightGBM calls "raw").
+- For CatBoost classifiers, the converted model exposes the original class labels in ``classes_`` in
+  probability column order for the classes represented in the trees.
+  :meth:`daal4py.mb.GBTDAALModel.predict` returns class indices by default.
+  Pass ``return_labels=True`` for the original labels. For binary classifiers, class predictions
+  use CatBoost's stored probability threshold, and ``raw_score=True`` returns the margin.
+  oneDAL stores leaf values in float32, so decisions at margins very close to the threshold can differ.
 
 Limitations
 -----------
