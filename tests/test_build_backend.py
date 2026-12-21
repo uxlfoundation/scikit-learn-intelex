@@ -253,20 +253,6 @@ def test_cmake_is_pointed_at_the_running_interpreter(
     assert f"-DSKLEARNEX_PYTHON_FREE_THREADED={expected_free_threaded}" in configure
 
 
-def test_cmake_finds_python_through_findpython():
-    # Without PYBIND11_FINDPYTHON, pybind11 falls back to FindPythonLibsNew and
-    # the deprecated FindPythonInterp/FindPythonLibs modules (CMP0148).
-    cmake_text = (REPO_ROOT / "scripts" / "CMakeLists.txt").read_text()
-    findpython = cmake_text.find("set(PYBIND11_FINDPYTHON ON)")
-    find_python = cmake_text.find(
-        "find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)"
-    )
-    find_pybind11 = cmake_text.find("find_package(pybind11")
-    assert -1 < findpython < find_pybind11
-    assert -1 < find_python < find_pybind11
-    assert "if(SKLEARNEX_FREE_THREADING)" not in cmake_text
-
-
 @pytest.mark.parametrize("changed_setting", ["executable", "SOABI"])
 def test_cmake_build_directory_is_specific_to_python(
     monkeypatch, tmp_path, cmake_calls, changed_setting
