@@ -19,8 +19,9 @@ from abc import ABC
 from onedal.spmd.cluster import DBSCAN as onedal_DBSCAN
 
 from ...cluster import DBSCAN as DBSCAN_Batch
+from .._base import SPMDEstimator
 
 
-class DBSCAN(DBSCAN_Batch):
+class DBSCAN(SPMDEstimator, DBSCAN_Batch):
     __doc__ = DBSCAN_Batch.__doc__
     _onedal_dbscan = staticmethod(onedal_DBSCAN)

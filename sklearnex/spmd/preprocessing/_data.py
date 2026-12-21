@@ -19,9 +19,10 @@ from onedal.spmd.basic_statistics import (
 )
 
 from ...preview.preprocessing import MaxAbsScaler as base_MaxAbsScaler
+from .._base import SPMDEstimator
 
 
-class MaxAbsScaler(base_MaxAbsScaler):
+class MaxAbsScaler(SPMDEstimator, base_MaxAbsScaler):
     _onedal_incremental_basic_statistics = staticmethod(
         onedalSPMD_IncrementalBasicStatistics
     )

@@ -21,9 +21,10 @@ from onedal.spmd.covariance import (
 from ...covariance import (
     IncrementalEmpiricalCovariance as base_IncrementalEmpiricalCovariance,
 )
+from .._base import SPMDEstimator
 
 
-class IncrementalEmpiricalCovariance(base_IncrementalEmpiricalCovariance):
+class IncrementalEmpiricalCovariance(SPMDEstimator, base_IncrementalEmpiricalCovariance):
     _onedal_incremental_covariance = staticmethod(
         onedalSPMD_IncrementalEmpiricalCovariance
     )

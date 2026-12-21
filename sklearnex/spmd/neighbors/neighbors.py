@@ -24,9 +24,10 @@ from onedal.utils._array_api import _is_numpy_namespace
 from ...neighbors import KNeighborsClassifier as base_KNeighborsClassifier
 from ...neighbors import KNeighborsRegressor as base_KNeighborsRegressor
 from ...neighbors import NearestNeighbors as base_NearestNeighbors
+from .._base import SPMDEstimator
 
 
-class BaseSPMDKNN:
+class BaseSPMDKNN(SPMDEstimator):
     def __sklearn_array_api_convert__(self, converter):
         raise ValueError("Cannot move SPMD estimators in the KNN family")
 

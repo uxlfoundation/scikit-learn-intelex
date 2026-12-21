@@ -22,9 +22,10 @@ from onedal.spmd.basic_statistics import (
 from ...basic_statistics import (
     IncrementalBasicStatistics as base_IncrementalBasicStatistics,
 )
+from .._base import SPMDEstimator
 
 
-class IncrementalBasicStatistics(base_IncrementalBasicStatistics):
+class IncrementalBasicStatistics(SPMDEstimator, base_IncrementalBasicStatistics):
     _onedal_incremental_basic_statistics = staticmethod(
         onedalSPMD_IncrementalBasicStatistics
     )
