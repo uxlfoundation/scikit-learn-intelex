@@ -70,7 +70,7 @@ patching and without setting environment variable ``SKLEARNEX_PREVIEW``:
 
 .. code-block:: python
 
-    from sklearnex.preview.covariance import EmpiricalCovariance
+    from sklearnex.preview.decomposition import IncrementalPCA
 
 
 Current list of preview estimators:
@@ -86,7 +86,7 @@ Current list of preview estimators:
      - Yes
    * - :obj:`sklearn.linear_model.ElasticNet`
      - Yes
-   * - :obj:`sklearn.covariance.EmpiricalCovariance`
+   * - :obj:`sklearn.cluster.HDBSCAN`
      - Yes
    * - :obj:`sklearn.decomposition.IncrementalPCA`
      - Yes

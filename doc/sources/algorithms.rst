@@ -138,11 +138,11 @@ Regression
      - Other limitations
    * - :obj:`sklearn.svm.SVR`
      - ``kernel`` must be one of [``"linear"``, ``"rbf"``, ``"poly"``, ``"sigmoid"``]
-     - 
+     -
      - Negative weights are not supported.
    * - :obj:`sklearn.svm.NuSVR`
      - ``kernel`` must be one of [``"linear"``, ``"rbf"``, ``"poly"``, ``"sigmoid"``]
-     - 
+     -
      - Negative weights are not supported.
    * - :obj:`sklearn.ensemble.RandomForestRegressor`
      - All parameters are supported except:
@@ -179,7 +179,7 @@ Regression
 
        ``algorithm`` == ``'ball_tree'`` is not supported.
      - Multi-output and sparse data are not supported
-     - 
+     -
    * - :obj:`sklearn.linear_model.LinearRegression`
      - All parameters are supported except:
 
@@ -231,8 +231,20 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'` or `'minkowski'` with ``p`` != `2`
-       - ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
+       - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
+       - ``algorithm`` not in [``'brute'``, ``'auto'``]
+     - Only dense data is supported
+   * - :obj:`sklearn.cluster.HDBSCAN`
+     - All parameters are supported except:
+
+       - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
+       - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric_params`` with ``w`` (weighted Minkowski distance)
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
+
+       Estimator is **only** available in :doc:`preview mode <preview>`.
      - Only dense data is supported
 
 Dimensionality Reduction
@@ -254,7 +266,7 @@ Dimensionality Reduction
      - Sparse data is not supported
      - When using ``whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
-     - 
+     -
      - Sparse data is not supported
      - Estimator is **only** available in :doc:`preview mode <preview>`.
    * - :obj:`sklearn.manifold.TSNE`
@@ -263,9 +275,9 @@ Dimensionality Reduction
        - ``metric`` != 'euclidean' or `'minkowski'` with ``p`` != `2`
        - ``n_components`` can only be `2`
        - ``method`` != ``"barnes_hut"``
-       
+
      - Sparse data is not supported for the initialization and distance calculation stages.
-     - 
+     -
 
 Anomaly Detection
 *****************
@@ -332,7 +344,7 @@ Other Tasks
    * - :obj:`sklearn.covariance.EmpiricalCovariance`
      - All parameters are supported
      - Only dense data is supported
-     - Estimator is **only** available in :doc:`preview mode <preview>`.
+     -
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - All parameters are supported
      - Only dense data is supported.
@@ -347,12 +359,12 @@ Other Tasks
    * - :obj:`sklearn.model_selection.train_test_split`
      - All parameters are supported
      - Supported data formats:
-        
+
        - Only dense data is supported
        - Only integer and 32/64-bits floating point types are supported
        - Data with more than 3 dimensions is not supported
        - Only ``np.ndarray``, ``pd.DataFrame`` and ``pd.Series`` inputs are supported.
-     - 
+     -
    * - :obj:`sklearn.metrics.pairwise_distances`
      - All parameters are supported except:
 
@@ -362,7 +374,7 @@ Other Tasks
        - Only dense data is supported
        - ``Y`` must be `None`
        - Input dtype must be `np.float64`
-     - 
+     -
    * - :obj:`sklearn.metrics.roc_auc_score`
      - All parameters are supported except:
 
@@ -371,7 +383,7 @@ Other Tasks
        - ``max_fpr`` != `None`
        - ``multi_class`` != `None`
      - Only binary ``y_true`` is supported
-     - 
+     -
 
 on GPU
 ------
@@ -483,7 +495,7 @@ Regression
        - ``categorical_features`` != ``None``
        - Nothing will be printed if ``verbose > 0``
      - Multi-output and sparse data are not supported. Missing values and infinite values are not supported.
-     - 
+     -
    * - :obj:`sklearn.ensemble.ExtraTreesRegressor`
      - All parameters are supported except:
 
@@ -498,7 +510,7 @@ Regression
        - ``categorical_features`` != ``None``
        - Nothing will be printed if ``verbose > 0``
      - Multi-output and sparse data are not supported. Missing values and infinite values are not supported.
-     - 
+     -
    * - :obj:`sklearn.neighbors.KNeighborsRegressor`
      - All parameters are supported except:
 
@@ -511,7 +523,7 @@ Regression
        array API inputs:
        :meth:`~sklearn.neighbors.KNeighborsRegressor.radius_neighbors`,
        :meth:`~sklearn.neighbors.KNeighborsRegressor.radius_neighbors_graph`.
-     - 
+     -
    * - :obj:`sklearn.linear_model.LinearRegression`
      - All parameters are supported except:
 
@@ -552,8 +564,20 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'`
-       - ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
+       - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
+       - ``algorithm`` not in [``'brute'``, ``'auto'``]
+     - Only dense data is supported
+   * - :obj:`sklearn.cluster.HDBSCAN`
+     - All parameters are supported except:
+
+       - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
+       - ``metric`` = `'cosine'` with ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric_params`` with ``w`` (weighted Minkowski distance)
+       - ``min_samples`` (``min_cluster_size`` if unset) larger than the number of samples with finite values
+
+       Estimator is **only** available in :doc:`preview mode <preview>`.
      - Only dense data is supported
 
 Dimensionality Reduction
@@ -575,7 +599,7 @@ Dimensionality Reduction
      - Sparse data is not supported
      - When using ```whiten=True``, components with singular values of zero or very close to zero might produce zero-valued transformations instead of noisy numbers.
    * - :obj:`sklearn.decomposition.IncrementalPCA`
-     - 
+     -
      - Sparse data is not supported
      - Estimator is **only** available in :doc:`preview mode <preview>`. Additional parameter ``svd_solver`` (see :doc:`additional_parameters`) is not supported on GPU.
 
@@ -641,7 +665,7 @@ Other Tasks
    * - :obj:`sklearn.covariance.EmpiricalCovariance`
      - All parameters are supported
      - Only dense data is supported
-     - Estimator is **only** available in :doc:`preview mode <preview>`.
+     -
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - All parameters are supported
      - Only dense data is supported.
@@ -754,7 +778,7 @@ Regression
        - ``categorical_features`` != ``None``
        - Nothing will be printed if ``verbose > 0``
      - Multi-output and sparse data are not supported. Missing values and infinite values are not supported.
-     - 
+     -
    * - :obj:`sklearn.ensemble.ExtraTreesRegressor`
      - All parameters are supported except:
 
@@ -769,7 +793,7 @@ Regression
        - ``categorical_features`` != ``None``
        - Nothing will be printed if ``verbose > 0``
      - Multi-output and sparse data are not supported. Missing values and infinite values are not supported.
-     - 
+     -
    * - :obj:`sklearn.neighbors.KNeighborsRegressor`
      - All parameters are supported except:
 
@@ -777,7 +801,7 @@ Regression
        - ``weights`` = `'callable'`
        - ``metric`` != `'euclidean'` or `'minkowski'` with ``p`` != `2`
      - Only dense data is supported
-     - 
+     -
    * - :obj:`sklearn.linear_model.LinearRegression`
      - All parameters are supported except:
 
@@ -809,8 +833,10 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'`
-       - ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
+       - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
+       - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
 
 Dimensionality Reduction
@@ -861,7 +887,7 @@ Nearest Neighbors
        - ``metric`` not in [`'euclidean'`, `'manhattan'`, `'minkowski'`, `'chebyshev'`, `'cosine'`]
      - Only dense data is supported
      - The following methods are not supported:
-       
+
        - :meth:`~sklearn.neighbors.NearestNeighbors.radius_neighbors`,
        - :meth:`~sklearn.neighbors.NearestNeighbors.radius_neighbors_graph`.
 
@@ -880,7 +906,7 @@ Other Tasks
    * - :obj:`sklearn.covariance.EmpiricalCovariance`
      - All parameters are supported
      - Only dense data is supported
-     - Estimator is **only** available in :doc:`preview mode <preview>`.
+     -
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - All parameters are supported
      - Only dense data is supported.

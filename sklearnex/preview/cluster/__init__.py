@@ -1,5 +1,5 @@
 # ===============================================================================
-# Copyright 2023 Intel Corporation
+# Copyright contributors to the oneDAL project
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,6 +14,11 @@
 # limitations under the License.
 # ===============================================================================
 
-from .covariance import EmpiricalCovariance
+from daal4py.sklearn._utils import daal_check_version
 
-__all__ = ["EmpiricalCovariance"]
+__all__ = []
+
+if daal_check_version((2026, "P", 300)):
+    from .hdbscan import HDBSCAN
+
+    __all__ += ["HDBSCAN"]

@@ -16,6 +16,7 @@
 
 #include "oneapi/dal/algo/dbscan.hpp"
 
+#include "onedal/cluster/distance_metric.hpp"
 #include "onedal/common.hpp"
 #include "onedal/version.hpp"
 
@@ -78,6 +79,10 @@ struct params2desc {
         auto desc = descriptor<Float, Method, Task>(epsilon, min_observations);
         desc.set_mem_save_mode(params["mem_save_mode"].cast<bool>());
         desc.set_result_options(get_onedal_result_options(params));
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260300
+        desc.set_metric(get_onedal_metric<distance_metric>(params));
+        desc.set_degree(params["degree"].cast<double>());
+#endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260300
 
         return desc;
     }
