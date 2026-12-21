@@ -140,9 +140,11 @@ class BaseSVM(ABC):
 
         if hasattr(result, "iteration_counts") and result.iteration_counts.shape[0]:
             self.n_iter_ = from_table(result.iteration_counts, like=X)
+            self.valid_n_iter = True
         else:
             max_iter = 10000 if self.max_iter == -1 else self.max_iter
             self.n_iter_ = max(1, max_iter)
+            self.valid_n_iter = False
 
         self._onedal_model = result.model
         return self

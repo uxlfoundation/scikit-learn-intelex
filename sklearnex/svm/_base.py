@@ -21,7 +21,7 @@ import numpy as np
 from scipy import sparse as sp
 from sklearn.base import RegressorMixin, is_classifier
 from sklearn.calibration import CalibratedClassifierCV, _fit_calibrator
-from sklearn.exceptions import NotFittedError
+from sklearn.exceptions import ConvergenceWarning, NotFittedError
 from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import accuracy_score, r2_score
 from sklearn.svm._base import BaseLibSVM as _sklearn_BaseLibSVM
@@ -777,6 +777,13 @@ class BaseSVC(BaseSVM):
             self.n_iter_ = xp.reshape(self._onedal_estimator.n_iter_, (-1,))
         else:
             self.n_iter_ = xp.full((length,), self._onedal_estimator.n_iter_)
+        if getattr(self._onedal_estimator, "valid_n_iter", False):
+            max_iter = int(self.max_iter)
+            if max_iter > 0 and xp.max(self.n_iter_) >= int(max_iter):
+                warnings.warn(
+                    "SVM failed to converge, increase the number of iterations.",
+                    ConvergenceWarning,
+                )
 
     def _onedal_predict(self, X, queue=None, method_name="predict"):
 
@@ -1057,6 +1064,13 @@ class BaseSVR(BaseSVM):
             self.n_iter_ = int(xp.reshape(self._onedal_estimator.n_iter_, (-1,))[0])
         else:
             self.n_iter_ = self._onedal_estimator.n_iter_
+        if getattr(self._onedal_estimator, "valid_n_iter", False):
+            max_iter = int(self.max_iter)
+            if max_iter > 0 and self.n_iter_ >= int(max_iter):
+                warnings.warn(
+                    "SVM failed to converge, increase the number of iterations.",
+                    ConvergenceWarning,
+                )
 
     def _onedal_score(self, X, y, sample_weight=None, queue=None):
         return r2_score(
