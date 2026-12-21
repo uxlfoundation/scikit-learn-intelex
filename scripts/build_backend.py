@@ -276,9 +276,8 @@ def custom_build_cmake_clib(
         # prefix holds no headers or (on Windows) pythonXY.lib.
         "-DPython_ROOT_DIR=" + ";".join(dict.fromkeys([sys.prefix, sys.base_prefix])),
     ]
-    python_soabi = get_config_var("SOABI")
-    if python_soabi:
-        cmake_args += ["-DEXPECTED_PYTHON_SOABI=" + python_soabi]
+    # Clear any cached value when the interpreter does not expose SOABI.
+    cmake_args.append(f"-DEXPECTED_PYTHON_SOABI={get_config_var('SOABI') or ''}")
 
     if build_distribute:
         cmake_args += [
