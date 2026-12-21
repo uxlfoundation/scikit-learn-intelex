@@ -115,6 +115,14 @@ set(PYBIND11_FINDPYTHON ON)
 # The SOABI check below is what actually makes this fatal rather than
 # silently producing an unimportable extension. It runs only where sysconfig
 # defines SOABI (not on GIL-enabled CPython before 3.13 on Windows).
+if(WIN32 AND SKLEARNEX_PYTHON_FREE_THREADED)
+    # 3.30.3 also adds Py_GIL_DISABLED to Python::Module when linking pythonXYt.lib.
+    if(CMAKE_VERSION VERSION_LESS 3.30.3)
+        message(FATAL_ERROR "Free-threaded Python builds on Windows require CMake 3.30.3 or newer.")
+    endif()
+    # The fourth ABI flag selects free-threaded CPython, including its import library.
+    set(Python_FIND_ABI ANY ANY ANY ON)
+endif()
 find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
 if(DEFINED EXPECTED_PYTHON_SOABI AND EXPECTED_PYTHON_SOABI AND NOT Python_SOABI STREQUAL EXPECTED_PYTHON_SOABI)
     message(FATAL_ERROR

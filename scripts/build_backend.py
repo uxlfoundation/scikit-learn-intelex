@@ -276,6 +276,10 @@ def custom_build_cmake_clib(
         # prefix holds no headers or (on Windows) pythonXY.lib.
         "-DPython_ROOT_DIR=" + ";".join(dict.fromkeys([sys.prefix, sys.base_prefix])),
     ]
+    python_free_threaded = get_config_var("Py_GIL_DISABLED") == 1
+    cmake_args.append(
+        f"-DSKLEARNEX_PYTHON_FREE_THREADED={'ON' if python_free_threaded else 'OFF'}"
+    )
     # Clear any cached value when the interpreter does not expose SOABI.
     cmake_args.append(f"-DEXPECTED_PYTHON_SOABI={get_config_var('SOABI') or ''}")
 

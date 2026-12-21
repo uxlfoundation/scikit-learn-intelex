@@ -66,7 +66,7 @@ Apart from Python libraries and from the |onedal| (version ``2025.0`` or higher)
 
 - A C++ compiler.
 - clang-format.
-- CMake (version ``3.18`` or higher).
+- CMake (version ``3.18`` or higher, or ``3.30.3`` or higher for free-threaded Python on Windows).
 - A DPC++ compiler (required for GPU components).
 - An MPI backend and its headers (required for distributed components).
 
