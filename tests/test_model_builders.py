@@ -1030,11 +1030,11 @@ def test_lgb_binary_sigmoid_and_missing(boosting: str, from_treelite: bool) -> N
     """
     X = np.arange(-40, 0, dtype=np.float64).reshape(-1, 1)
     y = (X[:, 0] >= -15).astype(int)
+    X[-5:] = np.nan
     model = lgb.train(
         {
             "objective": "binary",
             "sigmoid": 2.5,
-            "use_missing": False,
             "boosting": boosting,
             "drop_rate": 0.8,
             "skip_drop": 0.0,
@@ -1172,6 +1172,7 @@ def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
         y = (X[:, 0] > 0).astype(int)
     else:
         y = np.exp(X[:, 0] / 2)
+    X[::7, 0] = np.nan
     model = lgb.train(params, lgb.Dataset(X, y), num_boost_round=5)
     X_test = X[:20].copy()
     X_test[::3, 0] = np.nan

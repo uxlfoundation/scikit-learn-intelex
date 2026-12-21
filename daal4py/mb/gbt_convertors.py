@@ -231,21 +231,18 @@ class Node:
         if not is_leaf and tree.get("decision_type", "<=") != "<=":
             # '==' marks a categorical split, whose threshold is a category list
             raise TypeError("Models with categorical features are not supported.")
+        if not is_leaf:
+            missing_types.setdefault(tree["split_feature"], set()).add(
+                tree["missing_type"]
+            )
 
         # get cover and value for leaf nodes or internal nodes
         cover = tree.get("leaf_count", 0) or tree.get("internal_count", 0)
         value = tree.get("leaf_value", 0) or tree.get("threshold", 0)
-        default_left = tree.get("default_left", False)
-        if not is_leaf:
-            missing_type = tree["missing_type"]
-            missing_types.setdefault(tree["split_feature"], set()).add(missing_type)
-            if missing_type == "None":
-                # LightGBM compares NaN as zero when the split has no missing bin.
-                default_left = 0.0 <= value
         return Node(
             cover=cover,
             is_leaf=is_leaf,
-            default_left=default_left,
+            default_left=tree.get("default_left", 0),
             feature=tree.get("split_feature"),
             value=value,
             split_op=None if is_leaf else "<=",
