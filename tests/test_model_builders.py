@@ -1193,6 +1193,61 @@ def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
         )
 
 
+@pytest.mark.parametrize("boosting", ["gbdt", "dart"])
+@pytest.mark.parametrize("from_treelite", [False, True])
+@pytest.mark.parametrize("num_class", [2, 3])
+def test_lgb_multiclass_ova(boosting: str, from_treelite: bool, num_class: int) -> None:
+    """Compare one-vs-all margins, probabilities and labels to LightGBM.
+
+    Parameters
+    ----------
+    boosting : str
+        LightGBM boosting mode.
+    from_treelite : bool
+        Whether to convert via Treelite.
+    num_class : int
+        Number of one-vs-all outputs.
+    """
+    rng = np.random.default_rng(17)
+    X = rng.normal(size=(300, 4))
+    y = np.digitize(X[:, 0] + 0.5 * X[:, 1], [-1.0, 0.3][: num_class - 1])
+    X[::17, 0] = np.nan
+    model = lgb.train(
+        {
+            "objective": "multiclassova",
+            "num_class": num_class,
+            "sigmoid": 2.5,
+            "boosting": boosting,
+            "drop_rate": 0.8,
+            "skip_drop": 0.0,
+            "num_threads": 1,
+            "verbosity": -1,
+        },
+        lgb.Dataset(X, y),
+        num_boost_round=12,
+    )
+    if boosting == "dart":
+        assert model.dump_model()["tree_info"][0]["shrinkage"] < 1.0
+
+    X_test = rng.normal(size=(40, 4))
+    X_test[::3, 0] = np.nan
+    expected = model.predict(X_test)
+    if num_class > 2:
+        assert not np.allclose(expected.sum(axis=1), 1)
+    converted = d4p.mb.convert_model(
+        treelite.frontend.from_lightgbm(model) if from_treelite else model
+    )
+    assert converted.is_classifier_
+    assert not converted.supports_shap_
+    np.testing.assert_allclose(
+        converted.predict(X_test, raw_score=True),
+        model.predict(X_test, raw_score=True),
+        atol=1e-6,
+    )
+    np.testing.assert_allclose(converted.predict_proba(X_test), expected, atol=1e-6)
+    np.testing.assert_array_equal(converted.predict(X_test), expected.argmax(axis=1))
+
+
 def test_lgb_unsupported():
     X, y = make_regression(n_samples=10, n_features=4, random_state=123)
     lgb_model = lgb.train(
@@ -1877,24 +1932,6 @@ def test_unsupported_multiclass(from_treelite):
     with pytest.raises(Exception):
         d4p.mb.convert_model(
             xgb_model if not from_treelite else treelite.frontend.from_xgboost(xgb_model)
-        )
-
-    lgb_model = lgb.train(
-        train_set=lgb.Dataset(X, y),
-        num_boost_round=3,
-        params={
-            "objective": "multiclassova",
-            "num_class": 3,
-            "num_leaves": 5,
-            "num_threads": 1,
-            "verbose": -1,
-            "seed": 123,
-            "deterministic": True,
-        },
-    )
-    with pytest.raises(TypeError):
-        d4p.mb.convert_model(
-            lgb_model if not from_treelite else treelite.frontend.from_lightgbm(lgb_model)
         )
 
 

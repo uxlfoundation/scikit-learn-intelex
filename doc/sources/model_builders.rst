@@ -147,6 +147,9 @@ Notes about computed results
   :meth:`daal4py.mb.GBTDAALModel.predict` to get the sum before averaging and transforming it, both for direct
   conversion and conversion through Treelite. Combine it with ``pred_contribs=True`` for SHAP values in that scale
   on regression and binary classification models.
+- LightGBM one-vs-all classifiers (``multiclassova``) apply a sigmoid independently to each class.
+  Their probabilities can sum to a value other than one. For GBDT and DART, pass ``raw_score=True``
+  to get the per-class sums before the sigmoid, with either direct conversion or Treelite.
 - For LightGBM models with ``zero_as_missing=True``, use direct conversion. The Treelite
   LightGBM importer drops this missing-value policy, so a Treelite model may give different
   results for near-zero values and NaN.
@@ -156,8 +159,8 @@ Limitations
 
 - Models with categorical features are not supported.
 - When a LightGBM feature uses zero as missing, all splits on that feature must use that policy.
-- Boosted multi-class classifiers require a multinomial logistic objective. LightGBM random forests also
-  support one-vs-rest.
+- Boosted multi-class classifiers support a multinomial logistic objective. LightGBM models also
+  support one-vs-all with scalar leaves.
 - Multioutput models are not supported. Multi-class classification models are always converted as 'one tree per
   class', even if the trees have vector-valued leafs.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models

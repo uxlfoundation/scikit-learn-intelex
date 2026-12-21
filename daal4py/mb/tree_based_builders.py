@@ -35,7 +35,7 @@ from scipy.special import expit, softmax
 from sklearn.utils.metaestimators import available_if
 
 from .gbt_convertors import (
-    AveragedTreeEnsemble,
+    ScalarTreeEnsemble,
     get_catboost_params,
     get_gbt_model_from_catboost,
     get_gbt_model_from_lightgbm,
@@ -76,7 +76,7 @@ class GBTDAALBaseModel:
     @property
     def _is_regression(self):
         model = getattr(self, "daal_model_", None)
-        if isinstance(model, AveragedTreeEnsemble):
+        if isinstance(model, ScalarTreeEnsemble):
             return not model.is_classifier
         return isinstance(model, d4p.gbt_regression_model)
 
@@ -115,7 +115,7 @@ class GBTDAALBaseModel:
             self._zero_as_missing_features,
         ) = get_gbt_model_from_lightgbm(booster, lgbm_params)
         self._get_params_from_lightgbm(lgbm_params)
-        if isinstance(self.daal_model_, AveragedTreeEnsemble):
+        if isinstance(self.daal_model_, ScalarTreeEnsemble):
             ensemble = self.daal_model_
             n_outputs = len(ensemble.models)
             self.n_classes_ = max(2, n_outputs) if ensemble.is_classifier else 1
@@ -405,7 +405,7 @@ class GBTDAALModel(GBTDAALBaseModel):
         values[:, features] = columns
         return values
 
-    def _predict_averaged_ensemble(
+    def _predict_scalar_ensemble(
         self,
         X: np.ndarray,
         fptype: str,
@@ -422,7 +422,7 @@ class GBTDAALModel(GBTDAALBaseModel):
         fptype : str
             Precision for the oneDAL predictors.
         raw_score : bool, default=False
-            Return the sum of tree responses before averaging and transformation.
+            Return the sum of tree responses before the response transform.
         pred_contribs : bool, default=False
             Compute SHAP contributions.
         pred_interactions : bool, default=False
@@ -434,6 +434,7 @@ class GBTDAALModel(GBTDAALBaseModel):
             Responses, raw scores or SHAP values.
         """
         ensemble = self.daal_model_
+        apply_average = ensemble.average_output and not raw_score
         outputs = [
             self._predict_regression(
                 X, fptype, pred_contribs, pred_interactions, model=model
@@ -442,7 +443,7 @@ class GBTDAALModel(GBTDAALBaseModel):
         ]
         if pred_contribs or pred_interactions:
             values = outputs[0]
-            if not raw_score and self.model_type == "treelite":
+            if apply_average and self.model_type == "treelite":
                 values = values / ensemble.tree_counts[0]
             bias = ensemble.base_scores[0]
             if bias:
@@ -455,13 +456,13 @@ class GBTDAALModel(GBTDAALBaseModel):
 
         if len(outputs) == 1:
             margin = outputs[0]
-            if not raw_score:
+            if apply_average:
                 margin = margin / ensemble.tree_counts[0]
             if ensemble.base_scores[0]:
                 margin = margin + ensemble.base_scores[0]
         else:
             margin = np.column_stack(outputs)
-            if not raw_score:
+            if apply_average:
                 margin = margin / np.asarray(ensemble.tree_counts, dtype=margin.dtype)
             if any(ensemble.base_scores):
                 margin = margin + np.asarray(ensemble.base_scores, dtype=margin.dtype)
@@ -508,7 +509,7 @@ class GBTDAALModel(GBTDAALBaseModel):
         :param bool pred_contribs: Whether to predict feature contributions. Result should have shape ``[num_samples, num_features+1]``, with the last column corresponding to the intercept. See :obj:`xgboost.Booster.predict` for more details about this type of computation.
         :param bool pred_interactions: Whether to predict feature interactions. Result should have shape ``[num_samples, num_features+1, num_features+1]``, with the last position across the last two dimensions corresponding to the intercept. See :obj:`xgboost.Booster.predict` for more details about this type of computation.
 
-        :param bool raw_score: Return the unaveraged score for an averaged ensemble. With SHAP, return scores in the same scale. Other regression models already return raw scores.
+        :param bool raw_score: Return the sum before averaging and the response transform for supported ensembles. With SHAP, return scores in the same scale. Other regression models already return raw scores.
 
         :rtype: np.ndarray
         """
@@ -524,8 +525,8 @@ class GBTDAALModel(GBTDAALBaseModel):
         fptype = getFPType(X)
         if getattr(self, "_zero_as_missing_features", ()):
             X = self._prepare_zero_as_missing(X)
-        if isinstance(getattr(self, "daal_model_", None), AveragedTreeEnsemble):
-            values = self._predict_averaged_ensemble(
+        if isinstance(getattr(self, "daal_model_", None), ScalarTreeEnsemble):
+            values = self._predict_scalar_ensemble(
                 X, fptype, raw_score, pred_contribs, pred_interactions
             )
             if self.is_classifier_ and not (
@@ -536,7 +537,8 @@ class GBTDAALModel(GBTDAALBaseModel):
 
         if raw_score and self.is_classifier_:
             raise TypeError(
-                "Raw scores are available for regression and averaged ensembles."
+                "Raw scores are available for regression, averaged ensembles, "
+                "and one-vs-all LightGBM models."
             )
         if self._is_regression:
             return self._predict_regression(X, fptype, pred_contribs, pred_interactions)
@@ -571,6 +573,6 @@ class GBTDAALModel(GBTDAALBaseModel):
         fptype = getFPType(X)
         if getattr(self, "_zero_as_missing_features", ()):
             X = self._prepare_zero_as_missing(X)
-        if isinstance(getattr(self, "daal_model_", None), AveragedTreeEnsemble):
-            return self._predict_averaged_ensemble(X, fptype)
+        if isinstance(getattr(self, "daal_model_", None), ScalarTreeEnsemble):
+            return self._predict_scalar_ensemble(X, fptype)
         return self._predict_classification(X, fptype, "computeClassProbabilities")

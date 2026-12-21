@@ -29,14 +29,15 @@ from .. import gbt_clf_model_builder, gbt_reg_model_builder
 
 
 @dataclass(frozen=True)
-class AveragedTreeEnsemble:
-    """Native raw-score models and response metadata for an averaged ensemble."""
+class ScalarTreeEnsemble:
+    """Native raw-score models and response metadata for each output."""
 
     models: tuple[Any, ...]
     tree_counts: tuple[int, ...]
     base_scores: tuple[float, ...]
     postprocessor: str
     sigmoid_alpha: float
+    average_output: bool
 
     @property
     def is_classifier(self) -> bool:
@@ -583,15 +584,16 @@ def get_gbt_model_from_tree_list(
     return mb.model(base_score=base_score if isinstance(base_score, float) else None)
 
 
-def get_averaged_tree_ensemble(
+def get_scalar_tree_ensemble(
     trees: TreeList,
     n_features: int,
     output_indices: Iterable[int],
     base_scores: list[float],
     postprocessor: str,
     sigmoid_alpha: float,
-) -> AveragedTreeEnsemble:
-    """Build one raw-score model for each output of an averaged ensemble.
+    average_output: bool,
+) -> ScalarTreeEnsemble:
+    """Build one raw-score model for each output of an ensemble.
 
     Parameters
     ----------
@@ -604,13 +606,15 @@ def get_averaged_tree_ensemble(
     base_scores : list of float
         Intercepts in margin scale, applied after tree aggregation.
     postprocessor : str
-        Response transform applied to the averaged margin.
+        Response transform applied after tree aggregation.
     sigmoid_alpha : float
         Margin scale for sigmoid transforms.
+    average_output : bool
+        Average tree responses for each output before the response transform.
 
     Returns
     -------
-    AveragedTreeEnsemble
+    ScalarTreeEnsemble
         Native predictors and the metadata for combining their outputs.
     """
     groups = [TreeList() for _ in base_scores]
@@ -618,7 +622,7 @@ def get_averaged_tree_ensemble(
         groups[max(output_index, 0)].append(tree)
     tree_counts = tuple(len(group) for group in groups)
     if not all(tree_counts):
-        raise TypeError("Averaged models require at least one tree for each output.")
+        raise TypeError("Scalar ensembles require at least one tree for each output.")
 
     models = tuple(
         get_gbt_model_from_tree_list(
@@ -630,8 +634,13 @@ def get_averaged_tree_ensemble(
         )
         for group, count in zip(groups, tree_counts, strict=True)
     )
-    return AveragedTreeEnsemble(
-        models, tree_counts, tuple(base_scores), postprocessor, sigmoid_alpha
+    return ScalarTreeEnsemble(
+        models,
+        tree_counts,
+        tuple(base_scores),
+        postprocessor,
+        sigmoid_alpha,
+        average_output,
     )
 
 
@@ -665,7 +674,8 @@ def get_gbt_model_from_lightgbm(
         1.0,
     )
     trees, zero_features = TreeList.from_lightgbm_booster_dump(booster)
-    if booster["average_output"]:
+    average_output = booster["average_output"]
+    if average_output or objective_fun == "multiclassova":
         postprocessor = {
             "binary": "sigmoid",
             "cross_entropy": "sigmoid",
@@ -679,29 +689,26 @@ def get_gbt_model_from_lightgbm(
             objective_fun, "signed_square" if "sqrt" in objective_params else "identity"
         )
         return (
-            get_averaged_tree_ensemble(
+            get_scalar_tree_ensemble(
                 trees,
                 n_features,
                 (i % n_classes for i in range(len(trees))),
                 [0.0] * n_classes,
                 postprocessor,
                 sigmoid_alpha,
+                average_output,
             ),
             1.0,
             zero_features,
         )
 
-    if n_classes > 2:
-        if ("ova" in objective_fun) or ("ovr" in objective_fun):
-            raise TypeError(
-                "Only multiclass (softmax) objective is supported for multiclass classification"
-            )
-    elif objective_fun == "binary":  # nClasses == 1
-        n_classes = 2
-        # The oneDAL binary predictor applies a sigmoid with unit scale.
-        leaf_scale = sigmoid_alpha
-    else:
-        is_regression = True
+    if n_classes <= 2:
+        if objective_fun == "binary":  # nClasses == 1
+            n_classes = 2
+            # The oneDAL binary predictor applies a sigmoid with unit scale.
+            leaf_scale = sigmoid_alpha
+        else:
+            is_regression = True
 
     # LightGBM stores DART normalization in the dumped leaf responses.
     daal_model = get_gbt_model_from_tree_list(
@@ -1210,24 +1217,26 @@ def get_gbt_model_from_treelite(
     postprocessor = model_json["postprocessor"]
     num_class = model_json["num_class"][0]
     num_feature = model_json["num_feature"]
-    averaged_postprocessors = {
+    scalar_postprocessors = {
         "kRegressor": ("identity", "exponential", "signed_square"),
         "kBinaryClf": ("sigmoid", "logarithm_one_plus_exp"),
         "kMultiClf": ("softmax", "multiclass_ova"),
     }
+    average_output = model_json["average_tree_output"]
     if (
-        model_json["average_tree_output"]
+        (average_output or postprocessor == "multiclass_ova")
         and model_json["leaf_vector_shape"] == [1, 1]
-        and postprocessor in averaged_postprocessors.get(task_type, ())
+        and postprocessor in scalar_postprocessors.get(task_type, ())
     ):
         tree_list, has_cover = TreeList.from_treelite_dict(model_json)
-        ensemble = get_averaged_tree_ensemble(
+        ensemble = get_scalar_tree_ensemble(
             tree_list,
             num_feature,
             model_json["class_id"],
             model_json["base_scores"],
             postprocessor,
             float(model_json.get("sigmoid_alpha", 1.0)),
+            average_output,
         )
         n_classes = (
             2 if task_type == "kBinaryClf" and ensemble.is_classifier else num_class
@@ -1242,7 +1251,7 @@ def get_gbt_model_from_treelite(
 
     if postprocessor == "multiclass_ova":
         raise TypeError(
-            "Multi-class classification models that use One-Vs-All are not supported."
+            "One-vs-all classification requires scalar leaves for each class."
         )
 
     # Note: the daal4py module always adds up the scores, but some models
