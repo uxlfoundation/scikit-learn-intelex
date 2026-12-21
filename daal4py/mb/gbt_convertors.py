@@ -202,7 +202,8 @@ class Node:
         value = tree.get("leaf_value", 0) or tree.get("threshold", 0)
         default_left = tree.get("default_left", 0)
         if not is_leaf and tree.get("missing_type") == "None":
-            # LightGBM compares NaN as zero at splits without missing values.
+            # LightGBM treats NaN as zero when missing_type is "None".
+            # Set the default direction to the branch that zero takes.
             default_left = 0.0 <= value
         return Node(
             cover=cover,
