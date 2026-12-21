@@ -91,8 +91,8 @@ class HyperParameters:
         if __name in _hparams_reserved_words:
             super().__setattr__(__name, __value)
         elif __name in self.setters.keys():
-            self.is_default = False
             self.setters[__name](__value)
+            self.is_default = False
         else:
             raise ValueError(
                 f"Unknown attribute '{__name}' in "
@@ -125,7 +125,12 @@ if onedal_check_version(2025, 7, 0):
     hyperparameters_backend[("pca", "train")] = (
         lambda: backend.decomposition.dim_reduction.train_hyperparameters()
     )
-if onedal_check_version(2026, 6, 0):
+# a newer runtime may pass the version check while the bindings were built
+# against older headers without this class
+_dbscan_clustering = getattr(getattr(backend, "dbscan", None), "clustering", None)
+if onedal_check_version(2026, 6, 0) and hasattr(
+    _dbscan_clustering, "compute_hyperparameters"
+):
     hyperparameters_backend[("dbscan", "compute")] = (
         lambda: backend.dbscan.clustering.compute_hyperparameters()
     )
