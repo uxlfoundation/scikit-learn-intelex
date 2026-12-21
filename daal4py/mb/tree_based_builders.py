@@ -31,9 +31,11 @@ try:
 except (ImportError, ModuleNotFoundError):
     pandas_is_imported = False
 
+from scipy.special import expit, softmax
 from sklearn.utils.metaestimators import available_if
 
 from .gbt_convertors import (
+    AveragedTreeEnsemble,
     get_catboost_params,
     get_gbt_model_from_catboost,
     get_gbt_model_from_lightgbm,
@@ -42,6 +44,9 @@ from .gbt_convertors import (
     get_lightgbm_params,
     get_xgboost_params,
 )
+
+# LightGBM uses the float32 constant for both float32 and float64 input.
+_LIGHTGBM_ZERO_THRESHOLD = np.float32(1e-35)
 
 
 def parse_dtype(dt):
@@ -70,9 +75,10 @@ class GBTDAALBaseModel:
 
     @property
     def _is_regression(self):
-        return hasattr(self, "daal_model_") and isinstance(
-            self.daal_model_, d4p.gbt_regression_model
-        )
+        model = getattr(self, "daal_model_", None)
+        if isinstance(model, AveragedTreeEnsemble):
+            return not model.is_classifier
+        return isinstance(model, d4p.gbt_regression_model)
 
     def _get_params_from_lightgbm(self, params):
         self.n_classes_ = params["num_tree_per_iteration"]
@@ -103,9 +109,19 @@ class GBTDAALBaseModel:
 
     def _convert_model_from_lightgbm(self, booster):
         lgbm_params = get_lightgbm_params(booster)
-        self.daal_model_ = get_gbt_model_from_lightgbm(booster, lgbm_params)
+        (
+            self.daal_model_,
+            self._leaf_scale,
+            self._zero_as_missing_features,
+        ) = get_gbt_model_from_lightgbm(booster, lgbm_params)
         self._get_params_from_lightgbm(lgbm_params)
-        self.supports_shap_ = self.n_classes_ < 3
+        if isinstance(self.daal_model_, AveragedTreeEnsemble):
+            ensemble = self.daal_model_
+            n_outputs = len(ensemble.models)
+            self.n_classes_ = max(2, n_outputs) if ensemble.is_classifier else 1
+            self.supports_shap_ = n_outputs == 1
+        else:
+            self.supports_shap_ = self.n_classes_ < 3
 
     def _convert_model_from_xgboost(self, booster):
         xgb_params = get_xgboost_params(booster)
@@ -119,9 +135,13 @@ class GBTDAALBaseModel:
         self._get_params_from_catboost(catboost_params)
 
     def _convert_model_from_treelite(self, tl_model):
-        self.daal_model_, self.n_classes_, self.n_features_in_, self.supports_shap_ = (
-            get_gbt_model_from_treelite(tl_model)
-        )
+        (
+            self.daal_model_,
+            self.n_classes_,
+            self.n_features_in_,
+            self.supports_shap_,
+            self._leaf_scale,
+        ) = get_gbt_model_from_treelite(tl_model)
 
     def _convert_model(self, model):
         submodule_name, class_name = (
@@ -242,19 +262,20 @@ class GBTDAALBaseModel:
         )
         predict_result = predict_algo.compute(X, self.daal_model_)
 
-        if pred_contribs:
-            return predict_result.prediction.ravel().reshape((-1, X.shape[1] + 1))
-        elif pred_interactions:
-            return predict_result.prediction.ravel().reshape(
-                (-1, X.shape[1] + 1, X.shape[1] + 1)
-            )
+        if pred_contribs or pred_interactions:
+            n_columns = X.shape[1] + 1
+            shape = (-1, n_columns) if pred_contribs else (-1, n_columns, n_columns)
+            values = predict_result.prediction.reshape(shape)
+            # SHAP values use the original margin before sigmoid scaling.
+            leaf_scale = getattr(self, "_leaf_scale", 1.0)
+            return values if leaf_scale == 1.0 else values / leaf_scale
         elif resultsToEvaluate == "computeClassLabels":
             return predict_result.prediction.ravel().astype(np.int64, copy=False)
         else:
             return predict_result.probabilities
 
     def _predict_regression(
-        self, X, fptype, pred_contribs=False, pred_interactions=False
+        self, X, fptype, pred_contribs=False, pred_interactions=False, *, model=None
     ):
         if X.shape[1] != self.n_features_in_:
             raise ValueError("Shape of input is different from what was seen in `fit`")
@@ -269,7 +290,7 @@ class GBTDAALBaseModel:
 
         try:
             return self._predict_regression_with_results_to_compute(
-                X, fptype, pred_contribs, pred_interactions
+                X, fptype, pred_contribs, pred_interactions, model=model
             )
         except TypeError as e:
             if "unexpected keyword argument 'resultsToCompute'" in str(e) and (
@@ -284,7 +305,7 @@ class GBTDAALBaseModel:
                 raise
 
     def _predict_regression_with_results_to_compute(
-        self, X, fptype, pred_contribs=False, pred_interactions=False
+        self, X, fptype, pred_contribs=False, pred_interactions=False, *, model=None
     ):
         """Assume daal4py supports the resultsToCompute kwarg"""
         resultsToCompute = ""
@@ -296,7 +317,9 @@ class GBTDAALBaseModel:
         predict_algo = d4p.gbt_regression_prediction(
             fptype=fptype, resultsToCompute=resultsToCompute
         )
-        predict_result = predict_algo.compute(X, self.daal_model_)
+        predict_result = predict_algo.compute(
+            X, self.daal_model_ if model is None else model
+        )
 
         if pred_contribs:
             return predict_result.prediction.ravel().reshape((-1, X.shape[1] + 1))
@@ -329,12 +352,12 @@ class GBTDAALModel(GBTDAALBaseModel):
       ``binary:logitraw``, it will create a classification model out of it, and in the case of
       objective ``reg:logistic``, will create a regression model.
     - Are not multi-output models. Note that multi-class classification **is** supported.
-    - Are not multi-class random forests (multi-class gradient boosters are supported).
+    - Multi-class random forests are supported for LightGBM tree boosters.
 
     Note that while models from packages such as scikit-learn are not supported directly,
     they can still be converted to this class by first converting them to TreeLite and
     then converting to :obj:`GBTDAALModel` from that TreeLite model. In such case, note that
-    models corresponding to random forest binary classifiers will be treated as regressors
+    scikit-learn random forest binary classifiers will be treated as regressors
     that predict probabilities.
 
     Parameters
@@ -360,8 +383,115 @@ class GBTDAALModel(GBTDAALBaseModel):
                 self.model_type = type_str
                 break
 
+    def _prepare_zero_as_missing(self, X: np.ndarray) -> np.ndarray:
+        """Convert LightGBM's near-zero missing interval to NaN.
+
+        Parameters
+        ----------
+        X : array-like
+            Input features.
+
+        Returns
+        -------
+        ndarray
+            Features with near-zero values marked missing in selected columns.
+        """
+        if X.ndim != 2 or X.shape[1] != self.n_features_in_:
+            raise ValueError("Shape of input is different from what was seen in `fit`")
+        values = np.array(X, copy=True)
+        features = self._zero_as_missing_features
+        columns = values[:, features]
+        columns[np.abs(columns) <= _LIGHTGBM_ZERO_THRESHOLD] = np.nan
+        values[:, features] = columns
+        return values
+
+    def _predict_averaged_ensemble(
+        self,
+        X: np.ndarray,
+        fptype: str,
+        raw_score: bool = False,
+        pred_contribs: bool = False,
+        pred_interactions: bool = False,
+    ) -> np.ndarray:
+        """Predict from the unscaled oneDAL models and apply ensemble aggregation.
+
+        Parameters
+        ----------
+        X : array-like
+            Input features.
+        fptype : str
+            Precision for the oneDAL predictors.
+        raw_score : bool, default=False
+            Return the sum of tree responses before averaging and transformation.
+        pred_contribs : bool, default=False
+            Compute SHAP contributions.
+        pred_interactions : bool, default=False
+            Compute SHAP interactions.
+
+        Returns
+        -------
+        ndarray
+            Responses, raw scores or SHAP values.
+        """
+        ensemble = self.daal_model_
+        outputs = [
+            self._predict_regression(
+                X, fptype, pred_contribs, pred_interactions, model=model
+            )
+            for model in ensemble.models
+        ]
+        if pred_contribs or pred_interactions:
+            values = outputs[0]
+            if not raw_score and self.model_type == "treelite":
+                values = values / ensemble.tree_counts[0]
+            bias = ensemble.base_scores[0]
+            if bias:
+                values = values.copy()
+                if pred_contribs:
+                    values[:, -1] += bias
+                else:
+                    values[:, -1, -1] += bias
+            return values
+
+        if len(outputs) == 1:
+            margin = outputs[0]
+            if not raw_score:
+                margin = margin / ensemble.tree_counts[0]
+            if ensemble.base_scores[0]:
+                margin = margin + ensemble.base_scores[0]
+        else:
+            margin = np.column_stack(outputs)
+            if not raw_score:
+                margin = margin / np.asarray(ensemble.tree_counts, dtype=margin.dtype)
+            if any(ensemble.base_scores):
+                margin = margin + np.asarray(ensemble.base_scores, dtype=margin.dtype)
+
+        if raw_score:
+            return margin
+
+        postprocessor = ensemble.postprocessor
+        if postprocessor == "sigmoid":
+            positive = expit(ensemble.sigmoid_alpha * margin)
+            return np.column_stack((1 - positive, positive))
+        if postprocessor == "exponential":
+            return np.exp(margin)
+        if postprocessor == "signed_square":
+            return np.copysign(np.square(margin), margin)
+        if postprocessor == "softmax":
+            return softmax(margin, axis=1)
+        if postprocessor == "multiclass_ova":
+            return expit(ensemble.sigmoid_alpha * margin)
+        if postprocessor == "logarithm_one_plus_exp":
+            return np.logaddexp(0, margin)
+        return margin
+
     def predict(
-        self, X, pred_contribs: bool = False, pred_interactions: bool = False
+        self,
+        X,
+        pred_contribs: bool = False,
+        pred_interactions: bool = False,
+        *,
+        raw_score: bool = False,
     ) -> np.ndarray:
         """
         Compute model predictions on new data
@@ -369,14 +499,16 @@ class GBTDAALModel(GBTDAALBaseModel):
         Computes the predicted values of the response variable for new data given the features / covariates
         for each row.
 
-        In the case of classification models, this will output the most probable class (see
-        :meth:`predict_proba` for probability predictions), while in the case of regression
-        models, will output values in the link scale (what XGBoost calls 'margin' and LightGBM
-        calls 'raw').
+        Classification models return class indices. Regression models
+        return values in the link scale (what XGBoost calls 'margin' and LightGBM
+        calls 'raw'). An averaged ensemble such as a LightGBM random forest
+        returns its response after averaging and applying its response transform.
 
         :param X: The features covariates. Should be an array of shape ``[num_samples, num_features]``.
         :param bool pred_contribs: Whether to predict feature contributions. Result should have shape ``[num_samples, num_features+1]``, with the last column corresponding to the intercept. See :obj:`xgboost.Booster.predict` for more details about this type of computation.
         :param bool pred_interactions: Whether to predict feature interactions. Result should have shape ``[num_samples, num_features+1, num_features+1]``, with the last position across the last two dimensions corresponding to the intercept. See :obj:`xgboost.Booster.predict` for more details about this type of computation.
+
+        :param bool raw_score: Return the unaveraged score for an averaged ensemble. With SHAP, return scores in the same scale. Other regression models already return raw scores.
 
         :rtype: np.ndarray
         """
@@ -390,12 +522,27 @@ class GBTDAALModel(GBTDAALBaseModel):
                     "https://github.com/catboost/catboost/issues/2556 for more details."
                 )
         fptype = getFPType(X)
+        if getattr(self, "_zero_as_missing_features", ()):
+            X = self._prepare_zero_as_missing(X)
+        if isinstance(getattr(self, "daal_model_", None), AveragedTreeEnsemble):
+            values = self._predict_averaged_ensemble(
+                X, fptype, raw_score, pred_contribs, pred_interactions
+            )
+            if self.is_classifier_ and not (
+                raw_score or pred_contribs or pred_interactions
+            ):
+                return values.argmax(axis=1)
+            return values
+
+        if raw_score and self.is_classifier_:
+            raise TypeError(
+                "Raw scores are available for regression and averaged ensembles."
+            )
         if self._is_regression:
             return self._predict_regression(X, fptype, pred_contribs, pred_interactions)
-        else:
-            return self._predict_classification(
-                X, fptype, "computeClassLabels", pred_contribs, pred_interactions
-            )
+        return self._predict_classification(
+            X, fptype, "computeClassLabels", pred_contribs, pred_interactions
+        )
 
     @property
     def is_classifier_(self) -> bool:
@@ -422,4 +569,8 @@ class GBTDAALModel(GBTDAALBaseModel):
         :rtype: np.ndarray
         """
         fptype = getFPType(X)
+        if getattr(self, "_zero_as_missing_features", ()):
+            X = self._prepare_zero_as_missing(X)
+        if isinstance(getattr(self, "daal_model_", None), AveragedTreeEnsemble):
+            return self._predict_averaged_ensemble(X, fptype)
         return self._predict_classification(X, fptype, "computeClassProbabilities")
