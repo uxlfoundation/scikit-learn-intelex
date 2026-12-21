@@ -195,15 +195,9 @@ class GBTDAALBaseModel:
         self, X, fptype, resultsToEvaluate, pred_contribs=False, pred_interactions=False
     ):
         if hasattr(self, "_catboost_binary_params"):
-            margin = self._predict_catboost_binary_margin(
-                X, pred_contribs, pred_interactions
+            return self._predict_catboost_binary(
+                X, resultsToEvaluate, pred_contribs, pred_interactions
             )
-            if pred_contribs or pred_interactions:
-                return margin
-            if resultsToEvaluate == "computeClassLabels":
-                _, _, threshold = self._catboost_binary_params
-                return (margin > threshold).astype(np.int64)
-            return np.column_stack((expit(-margin), expit(margin)))
 
         if X.shape[1] != self.n_features_in_:
             raise ValueError("Shape of input is different from what was seen in `fit`")
@@ -340,6 +334,17 @@ class GBTDAALBaseModel:
             )
         else:
             return predict_result.prediction.ravel()
+
+    def _predict_catboost_binary(
+        self, X, resultsToEvaluate, pred_contribs, pred_interactions
+    ):
+        margin = self._predict_catboost_binary_margin(X, pred_contribs, pred_interactions)
+        if pred_contribs or pred_interactions:
+            return margin
+        if resultsToEvaluate == "computeClassLabels":
+            _, _, threshold = self._catboost_binary_params
+            return (margin > threshold).astype(np.int64)
+        return np.column_stack((expit(-margin), expit(margin)))
 
     def _predict_catboost_binary_margin(
         self, X: np.ndarray, pred_contribs: bool = False, pred_interactions: bool = False
