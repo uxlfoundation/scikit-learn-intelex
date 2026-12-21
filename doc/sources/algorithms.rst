@@ -231,8 +231,10 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'` or `'minkowski'` with ``p`` != `2`
-       - ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
+       - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
+       - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
    * - :obj:`sklearn.cluster.HDBSCAN`
      - All parameters are supported except:
@@ -562,8 +564,10 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'`
-       - ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
+       - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
+       - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
    * - :obj:`sklearn.cluster.HDBSCAN`
      - All parameters are supported except:
@@ -829,8 +833,10 @@ Clustering
    * - :obj:`sklearn.cluster.DBSCAN`
      - All parameters are supported except:
 
-       - ``metric`` != `'euclidean'`
-       - ``algorithm`` not in [`'brute'`, `'auto'`]
+       - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
+       - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
+       - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
 
 Dimensionality Reduction
