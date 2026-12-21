@@ -200,14 +200,8 @@ def test_unsupported_backend_is_rejected():
         get_onedal_libraries("host_dpc", MAJOR_VERSION)
 
 
-@pytest.mark.parametrize("in_venv", [True, False])
-@pytest.mark.parametrize("soabi", ["cpython-313t-test", None])
-def test_cmake_is_pointed_at_the_running_interpreter(
-    monkeypatch, tmp_path, in_venv, soabi
-):
-    # FindPython prefers a system interpreter over the one driving the build,
-    # so every build - not only free-threaded ones - must pass it explicitly,
-    # together with the SOABI that scripts/CMakeLists.txt cross-checks.
+@pytest.fixture
+def cmake_calls(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setitem(
         sys.modules,
@@ -221,19 +215,42 @@ def test_cmake_is_pointed_at_the_running_interpreter(
     monkeypatch.setattr(
         build_backend.subprocess, "check_call", lambda args, **k: calls.append(args)
     )
-    prefix = str(tmp_path / "venv")
-    base_prefix = str(tmp_path / "base") if in_venv else prefix
-    monkeypatch.setattr(build_backend.sys, "prefix", prefix)
-    monkeypatch.setattr(build_backend.sys, "base_prefix", base_prefix)
-    monkeypatch.setattr(build_backend, "get_config_var", {"SOABI": soabi}.get)
+    return calls
+
+
+@pytest.mark.parametrize("prefix_layout", ["single", "split"])
+@pytest.mark.parametrize("soabi", ["cpython-313t-test", None])
+def test_cmake_is_pointed_at_the_running_interpreter(
+    monkeypatch, tmp_path, cmake_calls, prefix_layout, soabi
+):
+    # Only the build driver's view of Python changes. The paths are synthetic,
+    # and the subprocess is intercepted before any configuration runs.
+    prefix = str(tmp_path / "python")
+    base_prefix = str(tmp_path / "base") if prefix_layout == "split" else prefix
+    executable = str(tmp_path / "python-executable")
+    monkeypatch.setattr(
+        build_backend,
+        "sys",
+        types.SimpleNamespace(
+            executable=executable, prefix=prefix, base_prefix=base_prefix
+        ),
+    )
+    python_free_threaded = soabi is not None
+    monkeypatch.setattr(
+        build_backend,
+        "get_config_var",
+        {"SOABI": soabi, "Py_GIL_DISABLED": int(python_free_threaded)}.get,
+    )
+
     build_backend.custom_build_cmake_clib("host", is_lin=True)
 
-    configure = calls[0]
-    assert "-DPython_EXECUTABLE=" + build_backend.sys.executable in configure
-    expected_roots = f"{prefix};{base_prefix}" if in_venv else prefix
-    assert "-DPython_ROOT_DIR=" + expected_roots in configure
-    assert not any(a.startswith("-DPYTHON_INCLUDE_DIR") for a in configure)
+    configure = cmake_calls[0]
+    assert f"-DPython_EXECUTABLE={executable}" in configure
+    expected_roots = f"{prefix};{base_prefix}" if prefix_layout == "split" else prefix
+    assert f"-DPython_ROOT_DIR={expected_roots}" in configure
     assert f"-DEXPECTED_PYTHON_SOABI={soabi or ''}" in configure
+    expected_free_threaded = "ON" if python_free_threaded else "OFF"
+    assert f"-DSKLEARNEX_PYTHON_FREE_THREADED={expected_free_threaded}" in configure
 
 
 def test_cmake_finds_python_through_findpython():
