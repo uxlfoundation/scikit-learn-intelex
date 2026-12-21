@@ -25,6 +25,13 @@ class DBSCAN(DBSCAN_Batch):
     __doc__ = DBSCAN_Batch.__doc__
     _onedal_dbscan = staticmethod(onedal_DBSCAN)
 
+    # SPMD is not validated on CPU data: https://github.com/uxlfoundation/oneDAL/pull/3506
+    def _onedal_cpu_supported(self, method_name, *data):
+        raise RuntimeError(
+            f"Method {method_name} in {self.__class__.__name__} is not supported "
+            "on CPU. SPMD DBSCAN runs on GPU only."
+        )
+
     # scikit-learn would cluster each rank's rows on their own, so there is no fallback
     def _onedal_gpu_supported(self, method_name, *data):
         ready = super()._onedal_gpu_supported(method_name, *data)
