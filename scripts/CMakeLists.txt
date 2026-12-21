@@ -105,17 +105,8 @@ endif()
 
 message(STATUS "oneDAL_USE_PARAMETERS_LIB:" ${oneDAL_USE_PARAMETERS_LIB})
 
-# Every build goes through FindPython. Without PYBIND11_FINDPYTHON, pybind11
-# falls back to its FindPythonLibsNew module, which relies on the deprecated
-# FindPythonInterp/FindPythonLibs (CMake policy CMP0148).
+# Use FindPython instead of pybind11's deprecated FindPythonLibsNew path (CMP0148).
 set(PYBIND11_FINDPYTHON ON)
-# Python_EXECUTABLE and Python_ROOT_DIR are supplied by build_backend.py.
-# FindPython treats them as hints, not requirements, and its own search
-# prefers a system interpreter over the venv one driving the build - so on a
-# host with both cp312 and cp314t installed it can still pick the wrong one.
-# The SOABI check below is what actually makes this fatal rather than
-# silently producing an unimportable extension. It runs only where sysconfig
-# defines SOABI (not on GIL-enabled CPython before 3.13 on Windows).
 if(WIN32 AND SKLEARNEX_PYTHON_FREE_THREADED)
     # 3.30.3 also adds Py_GIL_DISABLED to Python::Module when linking pythonXYt.lib.
     if(CMAKE_VERSION VERSION_LESS 3.30.3)
@@ -125,7 +116,8 @@ if(WIN32 AND SKLEARNEX_PYTHON_FREE_THREADED)
     set(Python_FIND_ABI ANY ANY ANY ON)
 endif()
 find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
-if(DEFINED EXPECTED_PYTHON_SOABI AND EXPECTED_PYTHON_SOABI AND NOT Python_SOABI STREQUAL EXPECTED_PYTHON_SOABI)
+# Some interpreters, including CPython 3.12 on Windows, do not report a SOABI.
+if(EXPECTED_PYTHON_SOABI AND NOT Python_SOABI STREQUAL EXPECTED_PYTHON_SOABI)
     message(FATAL_ERROR
         "CMake selected Python ${Python_EXECUTABLE} with SOABI ${Python_SOABI}, "
         "but the build was invoked from an interpreter with SOABI ${EXPECTED_PYTHON_SOABI}. "

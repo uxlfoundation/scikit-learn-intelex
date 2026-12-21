@@ -52,14 +52,9 @@ NO_ABS_RPATH: bool = bool(os.environ.get("SKLEARNEX_NO_ABS_RPATH"))
 USE_ABS_RPATH: bool = check_for_build_arg("--abs-rpath") and not NO_ABS_RPATH
 DEBUG_BUILD: bool = check_for_build_arg("--debug")
 USING_LLD: bool = check_for_build_arg("--using-lld")
-# Which Python ABI the extension modules are built for. It defaults to the
-# interpreter driving the build, but is a build parameter in its own right so
-# that the free-threaded daal4py generator mode can be exercised from a regular
-# interpreter as well. The CMake side needs no such switch: it locates Python
-# through FindPython for every build. Note that the C++ side reads
-# Py_GIL_DISABLED from the Python headers, so forcing this on under a
-# GIL-enabled interpreter selects the free-threaded build configuration, not a
-# free-threaded ABI.
+# The daal4py generator defaults to the running interpreter's threading mode.
+# --free-threading lets a GIL-enabled interpreter exercise that generator mode.
+# The CMake backend derives its ABI from the interpreter independently.
 # check_for_build_arg() has to stay on the left of the 'or': it strips the
 # argument from sys.argv as a side effect, and short-circuiting past it would
 # leave setuptools to abort on an unrecognized argument.

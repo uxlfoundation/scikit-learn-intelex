@@ -275,26 +275,15 @@ def custom_build_cmake_clib(
         f"-DCMAKE_BUILD_TYPE={build_type}",
     ]
 
-    # Tell CMake which interpreter to use, and check afterwards that it
-    # listened. find_package(Python)'s own search prefers a system interpreter
-    # over the venv one running this build - on a host with both cp312 and
-    # cp314t installed it picks cp312 and produces a wheel that cannot be
-    # imported. Passing the hint alone is not enough, because FindPython
-    # treats it as a hint rather than a requirement, hence the SOABI
-    # cross-check. sysconfig leaves SOABI undefined on GIL-enabled CPython
-    # before 3.13 on Windows, so there the hint is all CMake gets.
+    # Select the interpreter driving the build. Include the base installation
+    # in the search roots so venvs can find headers and import libraries there.
     cmake_args += [
-        "-DPython_EXECUTABLE=" + sys.executable,
-        # FindPython reads the headers and library location from the
-        # interpreter itself; base_prefix is an extra root for venvs, whose
-        # prefix holds no headers or (on Windows) pythonXY.lib.
+        f"-DPython_EXECUTABLE={sys.executable}",
         "-DPython_ROOT_DIR=" + ";".join(dict.fromkeys([sys.prefix, sys.base_prefix])),
+        f"-DSKLEARNEX_PYTHON_FREE_THREADED={'ON' if python_free_threaded else 'OFF'}",
+        # An empty value clears the cache when Python does not expose SOABI.
+        f"-DEXPECTED_PYTHON_SOABI={python_soabi}",
     ]
-    cmake_args.append(
-        f"-DSKLEARNEX_PYTHON_FREE_THREADED={'ON' if python_free_threaded else 'OFF'}"
-    )
-    # Clear any cached value when the interpreter does not expose SOABI.
-    cmake_args.append(f"-DEXPECTED_PYTHON_SOABI={python_soabi}")
 
     if build_distribute:
         cmake_args += [
