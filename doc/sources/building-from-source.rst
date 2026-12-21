@@ -261,7 +261,7 @@ The following additional arguments are accepted in calls to the ``setup.py`` scr
 
 - ``--abs-rpath`` (Linux*-only): will make it add the absolute path to the |onedal| shared objects (``.so`` files) to the rpath of the |sklearnex| shared object files in order to load them automatically, as well as the absolute path to the oneMKL shared objects (required for the DPC and SPMD modules only) if defined by environment variable ``$MKLROOT``. This is not necessary when installing through ``pip`` or ``conda``, but can be helpful for development purposes when using a from-source build of the |onedal| that resides in a custom folder, as it won't assume that its files will be found under default system paths.
 - ``--debug``: builds modules with debugging symbols and assertions enabled. Note that on Windows*, this will only add debugging symbols for the ``_onedal_py`` extension modules, but not for the ``daal4py`` extension module.
-- ``--free-threading``: builds the ``daal4py`` module and the |onedal| backends in their free-threaded configuration. It defaults to whether the interpreter running the build is itself free-threaded, so it is only needed when building for a free-threaded interpreter from a GIL-enabled one.
+- ``--free-threading``: lets developers exercise free-threaded ``daal4py`` code generation with a GIL-enabled interpreter. A free-threaded interpreter selects this mode automatically. Use a free-threaded interpreter to build extensions for its ABI.
 - ``--using-lld`` (Linux*-only): makes the setup script avoid passing arguments that are not supported by LLVM's LLD linker, such as strong stack protection. This flag is required when building with the LLD linker (which can be achieved by setting environment variable ``$LDFLAGS="-fuse-ld=lld"``), but note that it **does not make the build script use LLD**, only avoids adding arguments that it doesn't support.
 
 Apart from these, standard arguments recognized by the build libraries can also be passed in the same call - for example, to install without checking for dependencies:
@@ -302,11 +302,9 @@ When it comes to local development, in many cases the features being developed d
 Cleaning the build folder
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-When building from source, temporary artifacts are created under a ``/build`` folder. Since some modules use CMake, which is designed for incremental compilation, it will leave pre-compiled objects that it will try to reuse if further builds are executed without modifying the same input files.
+Source builds store temporary artifacts in ``build/``. CMake keeps a separate cache for each |onedal| backend and Python configuration, so switching interpreters selects a different build directory.
 
-However, note that CMake's logic does not consider compatibility of these leftover objects, so for example, if one first compiles the library with a given Python version, and then tries to compile it from the same folder using a different Python version, the leftover artifacts will be incompatible, but CMake will still try to reuse them and fail in the process, with a non-informative error message. Same issue might happen for example if some modules are enabled or disabled across different calls to the ``setup.py`` script.
-
-If experiencing issues during compilation, try removing the existing ``/build`` folder to see if it solve the issues:
+When changing compilers or other build settings, remove ``build/`` if the existing cache interferes with the new configuration.
 
 .. code-block:: bash
 
