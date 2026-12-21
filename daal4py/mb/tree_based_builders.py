@@ -40,7 +40,7 @@ from .gbt_convertors import (
     get_gbt_model_from_treelite,
     get_gbt_model_from_xgboost,
     get_lightgbm_params,
-    get_xgboost_params,
+    get_xgboost_model,
 )
 
 
@@ -84,15 +84,15 @@ class GBTDAALBaseModel:
         self.n_features_in_ = params["max_feature_idx"] + 1
 
     def _get_params_from_xgboost(self, params):
-        self.n_classes_ = int(params["learner"]["learner_model_param"]["num_class"])
-        objective_fun = params["learner"]["learner_train_param"]["objective"]
+        self.n_classes_ = int(params["learner_model_param"]["num_class"])
+        objective_fun = params["objective"]["name"]
         if self.n_classes_ <= 2:
             if objective_fun in ["binary:logistic", "binary:logitraw"]:
                 self.n_classes_ = 2
             elif self.n_classes_ == 0:
                 self.n_classes_ = 1
 
-        self.n_features_in_ = int(params["learner"]["learner_model_param"]["num_feature"])
+        self.n_features_in_ = int(params["learner_model_param"]["num_feature"])
 
     def _get_params_from_catboost(self, params):
         if "class_params" in params["model_info"]:
@@ -107,10 +107,10 @@ class GBTDAALBaseModel:
         self._get_params_from_lightgbm(lgbm_params)
         self.supports_shap_ = self.n_classes_ < 3
 
-    def _convert_model_from_xgboost(self, booster):
-        xgb_params = get_xgboost_params(booster)
-        self.daal_model_ = get_gbt_model_from_xgboost(booster, xgb_params)
-        self._get_params_from_xgboost(xgb_params)
+    def _convert_model_from_xgboost(self, booster, end_round=None):
+        learner = get_xgboost_model(booster)
+        self.daal_model_ = get_gbt_model_from_xgboost(learner, end_round)
+        self._get_params_from_xgboost(learner)
         self.supports_shap_ = self.n_classes_ < 3
 
     def _convert_model_from_catboost(self, booster):
@@ -133,18 +133,22 @@ class GBTDAALBaseModel:
         # Build GBTDAALClassifier from LightGBM
         if (submodule_name, class_name) == ("lightgbm.sklearn", "LGBMClassifier"):
             self._convert_model_from_lightgbm(model.booster_)
-        # Build GBTDAALClassifier from XGBoost
-        elif (submodule_name, class_name) == ("xgboost.sklearn", "XGBClassifier"):
-            self._convert_model_from_xgboost(model.get_booster())
+        # Build from an XGBoost sklearn estimator
+        elif submodule_name == "xgboost.sklearn" and class_name in (
+            "XGBClassifier",
+            "XGBRegressor",
+        ):
+            booster = model.get_booster()
+            # Estimators use the best round by default. Booster uses all rounds.
+            best_iteration = getattr(booster, "best_iteration", None)
+            end_round = None if best_iteration is None else best_iteration + 1
+            self._convert_model_from_xgboost(booster, end_round)
         # Build GBTDAALClassifier from CatBoost
         elif (submodule_name, class_name) == ("catboost.core", "CatBoostClassifier"):
             self._convert_model_from_catboost(model)
         # Build GBTDAALRegressor from LightGBM
         elif (submodule_name, class_name) == ("lightgbm.sklearn", "LGBMRegressor"):
             self._convert_model_from_lightgbm(model.booster_)
-        # Build GBTDAALRegressor from XGBoost
-        elif (submodule_name, class_name) == ("xgboost.sklearn", "XGBRegressor"):
-            self._convert_model_from_xgboost(model.get_booster())
         # Build GBTDAALRegressor from CatBoost
         elif (submodule_name, class_name) == ("catboost.core", "CatBoostRegressor"):
             self._convert_model_from_catboost(model)
@@ -329,7 +333,10 @@ class GBTDAALModel(GBTDAALBaseModel):
       ``binary:logitraw``, it will create a classification model out of it, and in the case of
       objective ``reg:logistic``, will create a regression model.
     - Are not multi-output models. Note that multi-class classification **is** supported.
-    - Are not multi-class random forests (multi-class gradient boosters are supported).
+    - XGBoost tree boosters also support multi-class random forests.
+
+    XGBoost estimators with early stopping use the trees through their best
+    boosting round. An XGBoost Booster uses all trees stored in the model.
 
     Note that while models from packages such as scikit-learn are not supported directly,
     they can still be converted to this class by first converting them to TreeLite and

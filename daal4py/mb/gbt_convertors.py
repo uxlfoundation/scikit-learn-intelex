@@ -17,8 +17,8 @@
 import json
 import warnings
 from collections import deque
-from copy import deepcopy
-from tempfile import NamedTemporaryFile
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Deque, Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -135,40 +135,50 @@ class Node:
         self.position = position
 
     @staticmethod
-    def from_xgb_dict(
-        input_dict: Dict[str, Any], feature_names_to_indices: dict[str, int]
-    ) -> "Node":
-        if "children" in input_dict:
-            left_child = Node.from_xgb_dict(
-                input_dict["children"][0], feature_names_to_indices
-            )
-            right_child = Node.from_xgb_dict(
-                input_dict["children"][1], feature_names_to_indices
-            )
-            n_children = 2 + left_child.n_children + right_child.n_children
-        else:
-            left_child = None
-            right_child = None
-            n_children = 0
-        is_leaf = "leaf" in input_dict
-        default_left = "yes" in input_dict and input_dict["yes"] == input_dict["missing"]
-        feature = input_dict.get("split")
-        if feature:
-            feature = feature_names_to_indices[feature]
+    def from_xgboost_tree(tree: dict[str, Any], node_id: int, weight: float) -> "Node":
+        """Read a subtree from the arrays in an XGBoost model.
+
+        Parameters
+        ----------
+        tree : dict
+            Serialized XGBoost tree.
+        node_id : int
+            Index of the subtree root in the node arrays.
+        weight : float
+            Prediction weight of the tree, including DART normalization.
+
+        Returns
+        -------
+        Node
+            Root of the converted subtree.
+        """
+        left_id = tree["left_children"][node_id]
+        is_leaf = left_id == -1
+        value = np.float32(tree["split_conditions"][node_id])
+        cover = tree["sum_hessian"][node_id]
         if is_leaf:
-            value = input_dict["leaf"]
-        else:
-            # XGBoost dumps its float32 thresholds as longer decimals, e.g.
-            # 0.99734545 as '0.997345448', so round back to the one it splits on
-            value = float(np.float32(input_dict["split_condition"]))
+            return Node(
+                cover=cover,
+                is_leaf=True,
+                default_left=False,
+                feature=None,
+                value=float(value * np.float32(weight)),
+            )
+
+        if tree["split_type"][node_id] != 0:
+            raise TypeError("Models with categorical splits are not supported.")
+        left_child = Node.from_xgboost_tree(tree, left_id, weight)
+        right_child = Node.from_xgboost_tree(
+            tree, tree["right_children"][node_id], weight
+        )
         return Node(
-            cover=input_dict["cover"],
-            is_leaf=is_leaf,
-            default_left=default_left,
-            feature=feature,
-            value=value,
-            split_op=None if is_leaf else "<",
-            n_children=n_children,
+            cover=cover,
+            is_leaf=False,
+            default_left=bool(tree["default_left"][node_id]),
+            feature=tree["split_indices"][node_id],
+            value=float(value),
+            split_op="<",
+            n_children=2 + left_child.n_children + right_child.n_children,
             left_child=left_child,
             right_child=right_child,
         )
@@ -332,48 +342,58 @@ class TreeList(list):
     model builders from various objects"""
 
     @staticmethod
-    def from_xgb_booster(
-        booster, max_trees: int, feature_names_to_indices: dict[str, int]
+    def from_xgboost_model(
+        gradient_booster: dict[str, Any], end_round: int | None
     ) -> "TreeList":
+        """Read scalar trees from a serialized XGBoost gradient booster.
+
+        Parameters
+        ----------
+        gradient_booster : dict
+            The gradient booster section of a saved XGBoost model.
+        end_round : int or None
+            Exclusive boosting-round limit. None selects all trees.
+
+        Returns
+        -------
+        TreeList
+            Trees in round-robin output-group order for the oneDAL builder.
         """
-        Load a TreeList from an xgb.Booster object
-        Note: We cannot type-hint the xgb.Booster without loading xgb as dependency in pyx code,
-              therefore not type hint is added.
-        """
+        # Older XGBoost versions wrap the tree booster and its weights separately.
+        if gradient_booster["name"] == "dart":
+            model = gradient_booster["gbtree"]["model"]
+            weights = gradient_booster["weight_drop"]
+        else:
+            model = gradient_booster["model"]
+            weights = model.get("weight_drop")
 
-        # Note: in XGBoost, it's possible to use 'int' type for features that contain
-        # non-integer floating points. In such case, the training procedure and JSON
-        # export from XGBoost will not treat them any differently from 'q'-type
-        # (numeric) features, but the per-tree JSON text dumps used here will output
-        # a split threshold rounded to the nearest integer for those 'int' features,
-        # even if the booster internally has thresholds with decimal points and outputs
-        # them as such in the full-model JSON dumps. Hence the need for this override
-        # mechanism. If this behavior changes in XGBoost, then this conversion and
-        # override can be removed.
-        orig_feature_types = None
-        try:
-            if hasattr(booster, "feature_types"):
-                feature_types = booster.feature_types
-                orig_feature_types = deepcopy(feature_types)
-                if feature_types:
-                    for i in range(len(feature_types)):
-                        if feature_types[i] == "int":
-                            feature_types[i] = "float"
-                    booster.feature_types = feature_types
+        trees = model["trees"]
+        tree_info = model["tree_info"]
+        if end_round is not None and trees:
+            if "iteration_indptr" in model:
+                end_tree = model["iteration_indptr"][end_round]
+            else:
+                n_groups = max(tree_info) + 1
+                n_parallel_trees = int(
+                    model["gbtree_model_param"].get("num_parallel_tree", 1)
+                )
+                end_tree = end_round * n_groups * n_parallel_trees
+            trees = trees[:end_tree]
 
-            tl = TreeList()
-            dump = booster.get_dump(dump_format="json", with_stats=True)
-        finally:
-            if orig_feature_types:
-                booster.feature_types = orig_feature_types
-        for tree_id, raw_tree in enumerate(dump):
-            if max_trees > 0 and tree_id == max_trees:
-                break
-            raw_tree_parsed = json.loads(raw_tree)
-            root_node = Node.from_xgb_dict(raw_tree_parsed, feature_names_to_indices)
-            tl.append(TreeView(tree_id=tree_id, root_node=root_node))
+        groups: dict[int, list[TreeView]] = {}
+        for tree_id, tree in enumerate(trees):
+            if int(tree["tree_param"]["size_leaf_vector"]) > 1:
+                raise TypeError("XGBoost trees with vector leaves are not supported.")
+            weight = 1.0 if weights is None else weights[tree_id]
+            root_node = Node.from_xgboost_tree(tree, 0, weight)
+            group = groups.setdefault(tree_info[tree_id], [])
+            group.append(TreeView(tree_id=tree_id, root_node=root_node))
 
-        return tl
+        return TreeList(
+            tree
+            for round_trees in zip(*(groups[i] for i in sorted(groups)), strict=True)
+            for tree in round_trees
+        )
 
     @staticmethod
     def from_lightgbm_booster_dump(dump: Dict[str, Any]) -> "TreeList":
@@ -407,8 +427,28 @@ def get_lightgbm_params(booster):
     return booster.dump_model()
 
 
-def get_xgboost_params(booster):
-    return json.loads(booster.save_config())
+def get_xgboost_model(booster: Any) -> dict[str, Any]:
+    """Read the learner from the full XGBoost model serialization.
+
+    Parameters
+    ----------
+    booster : xgboost.Booster
+        Fitted model whose tree arrays and metadata will be read.
+
+    Returns
+    -------
+    dict
+        Learner section of the serialized model.
+    """
+    try:
+        raw_model = booster.save_raw(raw_format="json")
+    except TypeError:
+        # Older XGBoost versions can write JSON to a file through save_model.
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            booster.save_model(str(path))
+            raw_model = path.read_bytes()
+    return json.loads(raw_model)["learner"]
 
 
 def get_catboost_params(booster):
@@ -558,37 +598,23 @@ def get_gbt_model_from_lightgbm(model: Any, booster=None) -> Any:
     )
 
 
-def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
-    # Note: in the absence of any feature names, XGBoost will generate
-    # tree json dumps where features are named 'f0..N'. While the JSONs
-    # of the whole model will have feature indices, the per-tree JSONs
-    # used here always use string names instead, hence the need for this.
-    feature_names = booster.feature_names
-    if feature_names:
-        feature_names_to_indices = {fname: ind for ind, fname in enumerate(feature_names)}
-    else:
-        feature_names_to_indices = {
-            f"f{ind}": ind for ind in range(booster.num_features())
-        }
+def get_gbt_model_from_xgboost(
+    learner: dict[str, Any], end_round: int | None = None
+) -> Any:
+    gradient_booster = learner["gradient_booster"]
+    if gradient_booster["name"] not in ("gbtree", "dart"):
+        raise TypeError("Only XGBoost tree boosters are supported.")
 
-    if xgb_config is None:
-        xgb_config = get_xgboost_params(booster)
-
-    if xgb_config["learner"]["learner_train_param"]["booster"] != "gbtree":
-        raise TypeError(
-            "Only 'gbtree' booster type is supported. For DART, try converting to 'treelite' first."
-        )
-
-    n_targets = xgb_config["learner"]["learner_model_param"].get("num_target")
-    if n_targets is not None and int(n_targets) > 1:
+    model_params = learner["learner_model_param"]
+    if int(model_params.get("num_target", 1)) > 1:
         raise TypeError("Multi-target boosters are not supported.")
 
-    n_features = int(xgb_config["learner"]["learner_model_param"]["num_feature"])
-    n_classes = int(xgb_config["learner"]["learner_model_param"]["num_class"])
+    n_features = int(model_params["num_feature"])
+    n_classes = int(model_params["num_class"])
     # Note: base scores in XGBoost might be vector-valued starting from version 3.1.0.
     # When this is the case, the 'base_score' attribute will be a JSON list, otherwise
     # it will be a scalar. Note that in either case, it will be in the response scale.
-    base_score_str: str = xgb_config["learner"]["learner_model_param"]["base_score"]
+    base_score_str: str = model_params["base_score"]
     if base_score_str.startswith("["):
         base_score = json.loads(base_score_str)
         if len(base_score) == 1:
@@ -599,7 +625,7 @@ def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
         base_score = float(base_score_str)
 
     is_regression = False
-    objective_fun = xgb_config["learner"]["learner_train_param"]["objective"]
+    objective_fun = learner["objective"]["name"]
 
     # Note: the base score from XGBoost is in the response scale, but the predictions
     # are calculated in the link scale, so when there is a non-identity link function,
@@ -629,16 +655,15 @@ def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
     else:
         is_regression = True
 
-    # max_trees=0 if best_iteration does not exist
-    max_trees = getattr(booster, "best_iteration", -1) + 1
-    if n_classes > 2:
-        max_trees *= n_classes
-    tree_list = TreeList.from_xgb_booster(booster, max_trees, feature_names_to_indices)
+    if objective_fun in ("multi:softprob", "multi:softmax") and n_classes == 2:
+        raise TypeError(
+            "Two-class XGBoost boosters with a multiclass objective are not supported."
+        )
 
-    if hasattr(booster, "best_iteration"):
-        n_iterations = booster.best_iteration + 1
-    else:
-        n_iterations = len(tree_list) // (n_classes if n_classes > 2 else 1)
+    tree_list = TreeList.from_xgboost_model(gradient_booster, end_round)
+    if not tree_list:
+        raise TypeError("XGBoost boosters without trees are not supported.")
+    n_iterations = len(tree_list) // (n_classes if n_classes > 2 else 1)
 
     return get_gbt_model_from_tree_list(
         tree_list,

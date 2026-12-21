@@ -517,7 +517,8 @@ def test_xgb_multiclass_classification(
         d4p_model.predict(X_test, pred_interactions=True)
 
 
-def test_xgb_early_stop():
+@pytest.mark.parametrize("from_treelite", [False, True])
+def test_xgb_early_stop(from_treelite: bool) -> None:
     X, y = make_classification(
         n_samples=1_500,
         n_features=10,
@@ -528,30 +529,67 @@ def test_xgb_early_stop():
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.5, random_state=123
     )
-    xgb_model = xgb.train(
-        dtrain=xgb.DMatrix(X_train, y_train),
-        evals=[(xgb.DMatrix(X_test, y_test), "test")],
-        verbose_eval=False,
-        num_boost_round=20,
+    estimator = xgb.XGBClassifier(
+        n_estimators=75,
         early_stopping_rounds=5,
-        params={
-            "objective": "multi:softprob",
-            "learning_rate": 0.3,
-            "num_class": 4,
-            "seed": 123,
-            "n_jobs": 1,
-        },
-    )
-    assert xgb_model.best_iteration < 19
-    d4p_model = d4p.mb.convert_model(xgb_model)
+        learning_rate=0.3,
+        num_parallel_tree=2,
+        random_state=123,
+        n_jobs=1,
+    ).fit(X_train, y_train, eval_set=[(X_test, y_test)], verbose=False)
+    booster = estimator.get_booster()
+    assert booster.best_iteration + 1 < booster.num_boosted_rounds()
+    full = booster.inplace_predict(X_test)
+    best = estimator.predict_proba(X_test)
+    assert not np.allclose(full, best)
+    if from_treelite:
+        full_model = treelite.frontend.from_xgboost(booster)
+        best_model = treelite.frontend.from_xgboost(booster[: booster.best_iteration + 1])
+    else:
+        full_model = booster
+        best_model = estimator
     np.testing.assert_allclose(
-        d4p_model.predict_proba(X_test),
-        xgb_model.inplace_predict(
-            X_test,
-            iteration_range=(0, xgb_model.best_iteration + 1),
-        ),
-        atol=1e-5,
-        rtol=1e-5,
+        d4p.mb.convert_model(full_model).predict_proba(X_test), full, atol=1e-5, rtol=1e-5
+    )
+    np.testing.assert_allclose(
+        d4p.mb.convert_model(best_model).predict_proba(X_test), best, atol=1e-5, rtol=1e-5
+    )
+
+
+@pytest.mark.parametrize("booster", ["dart", "gbtree"])
+@pytest.mark.parametrize("from_treelite", [False, True])
+def test_xgb_dropout_weights(booster: str, from_treelite: bool) -> None:
+    """Compare weighted tree predictions to XGBoost.
+
+    Parameters
+    ----------
+    booster : str
+        XGBoost booster implementing tree dropout.
+    from_treelite : bool
+        Whether to convert via Treelite.
+    """
+    if booster == "gbtree" and not _package_check_version("3.3.0", xgb.__version__):
+        pytest.skip("Tree booster dropout requires XGBoost 3.3")
+    X, y = make_regression(n_samples=80, n_features=4, random_state=123)
+    X[::7, 0] = np.nan
+    data = xgb.DMatrix(X, y, nthread=1)
+    model = xgb.train(
+        {
+            "booster": booster,
+            "rate_drop": 0.7,
+            "one_drop": True,
+            "max_depth": 3,
+            "seed": 123,
+            "nthread": 1,
+        },
+        data,
+        num_boost_round=8,
+    )
+    converted = d4p.mb.convert_model(
+        treelite.frontend.from_xgboost(model) if from_treelite else model
+    )
+    np.testing.assert_allclose(
+        converted.predict(X), model.predict(data), rtol=1e-5, atol=1e-5
     )
 
 
@@ -570,35 +608,6 @@ def test_xgb_unsupported(from_treelite):
     )
     with pytest.raises(TypeError):
         d4p.mb.convert_model(xgb_model)
-
-    # Note: dart booster in previous versions had a different
-    # structure than regular tree booster.
-    if not _package_check_version("3.3.0", xgb.__version__):
-        xgb_model = xgb.train(
-            dtrain=xgb.DMatrix(X, y),
-            num_boost_round=5,
-            params={
-                "objective": "reg:squarederror",
-                "booster": "dart",
-                "max_depth": 3,
-                "seed": 123,
-                "nthread": 1,
-            },
-        )
-        if not from_treelite:
-            with pytest.raises(TypeError):
-                d4p.mb.convert_model(xgb_model)
-        else:
-            # In this case, TreeLite handles the drop logic on their end in a
-            # format that is consumable by daal4py.
-            tl_model = treelite.frontend.from_xgboost(xgb_model)
-            d4p_model = d4p.mb.convert_model(tl_model)
-            np.testing.assert_allclose(
-                d4p_model.predict(X),
-                treelite.gtil.predict(tl_model, X, pred_margin=True).reshape(-1),
-                atol=1e-5,
-                rtol=1e-5,
-            )
 
     xgb_model = xgb.train(
         dtrain=xgb.DMatrix(X, y),
@@ -1520,19 +1529,33 @@ def test_catboost_unsupported():
         d4p.mb.convert_model(cb_model)
 
 
-@pytest.mark.skip(reason="causes timeouts in CI")
 def test_model_from_booster():
-    class MockBooster:
-        def get_dump(self, *_, **kwargs):
-            # raw dump of 2 trees with a max depth of 1
-            return [
-                '  { "nodeid": 0, "depth": 0, "split": "1", "split_condition": 2, "yes": 1, "no": 2, "missing": 1 , "gain": 3, "cover": 4, "children": [\n    { "nodeid": 1, "leaf": 5 , "cover": 6 }, \n    { "nodeid": 2, "leaf": 7 , "cover":8 }\n  ]}',
-                '  { "nodeid": 0, "leaf": 0.2 , "cover": 42 }',
-            ]
-
-    mock = MockBooster()
-    result = gbt_convertors.TreeList.from_xgb_booster(
-        mock, max_trees=0, feature_names_to_indices={"1": 1}
+    result = gbt_convertors.TreeList.from_xgboost_model(
+        {
+            "name": "gbtree",
+            "model": {
+                "tree_info": [0, 0],
+                "trees": [
+                    {
+                        "tree_param": {"size_leaf_vector": "1"},
+                        "left_children": [1, -1, -1],
+                        "right_children": [2, -1, -1],
+                        "split_indices": [1, 0, 0],
+                        "split_conditions": [2, 5, 7],
+                        "sum_hessian": [4, 6, 8],
+                        "default_left": [1, 0, 0],
+                        "split_type": [0, 0, 0],
+                    },
+                    {
+                        "tree_param": {"size_leaf_vector": "1"},
+                        "left_children": [-1],
+                        "split_conditions": [0.25],
+                        "sum_hessian": [42],
+                    },
+                ],
+            },
+        },
+        end_round=None,
     )
     assert len(result) == 2
 
@@ -1578,7 +1601,7 @@ def test_model_from_booster():
     assert tree1.is_leaf
     assert tree1.n_nodes == 1
     assert tree1.cover == 42
-    assert tree1.value == 0.2
+    assert tree1.value == 0.25
 
 
 @pytest.mark.parametrize(

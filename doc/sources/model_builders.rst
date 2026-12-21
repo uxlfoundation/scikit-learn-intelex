@@ -144,6 +144,8 @@ Notes about computed results
   in SHAP contributions (SHAP interactions) with one fewer column (one fewer column and row) per observation.
 - Predictions for regression objectives are computed in the link scale only (what XGBoost calls "margin" and
   LightGBM calls "raw").
+- XGBoost estimators with early stopping use the trees through their best boosting round.
+  An XGBoost ``Booster`` uses all trees stored in the model.
 
 Limitations
 -----------
