@@ -224,11 +224,18 @@ def test_dbscan_metrics(monkeypatch, dataframe, queue, metric, p, eps):
     reason="oneDAL computes only the euclidean distance before 2026.3",
 )
 @pytest.mark.parametrize(
-    "metric_params,eps",
-    [({"p": 1}, 2.5), ({"p": 3}, 1.5), ({"p": np.inf}, 1.0)],
+    "p,metric_params,eps",
+    [
+        (3, None, 1.5),
+        (None, {"p": 3}, 1.5),
+        (2, {"p": 3}, 1.5),
+        (None, {"p": 1}, 2.5),
+        (2, {"p": 1}, 2.5),
+        (None, {"p": np.inf}, 1.0),
+        (2, {"p": np.inf}, 1.0),
+    ],
 )
-@pytest.mark.parametrize("p", [None, 2])
-def test_dbscan_minkowski_degree_in_metric_params(monkeypatch, metric_params, eps, p):
+def test_dbscan_minkowski_degree(monkeypatch, p, metric_params, eps):
     from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
 
     from sklearnex.cluster import DBSCAN
@@ -249,3 +256,52 @@ def test_dbscan_minkowski_degree_in_metric_params(monkeypatch, metric_params, ep
     assert [type(w.message) for w in result_warnings] == [
         type(w.message) for w in expected_warnings
     ]
+
+
+@pytest.mark.skipif(
+    not daal_check_version((2026, "P", 300)),
+    reason="oneDAL computes only the euclidean distance before 2026.3",
+)
+@pytest.mark.parametrize(
+    "metric,eps",
+    [("euclidean", 1.5), ("manhattan", 2.5), ("chebyshev", 1.0), ("cosine", 0.05)],
+)
+def test_dbscan_no_p_if_metric_is_not_minkowski(monkeypatch, metric, eps):
+    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
+
+    from sklearnex.cluster import DBSCAN
+
+    X = _metric_data()
+    params = {"eps": eps, "min_samples": 5, "metric": metric, "p": 3}
+    expected = _sklearn_DBSCAN(**params).fit(X)
+    ran_onedal = _track_onedal_fit(monkeypatch)
+    result = DBSCAN(**params).fit(X)
+    assert ran_onedal
+    _assert_same_clustering(expected, result)
+
+
+# oneDAL only receives 'p', so the Minkowski weights 'w' must fall back to scikit-learn
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("p,eps", [(1, 2.5), (2, 1.5), (3, 1.5)])
+def test_dbscan_minkowski_weights_in_metric_params_are_respected(monkeypatch, p, eps):
+    from scipy.spatial.distance import cdist
+    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
+
+    from sklearnex.cluster import DBSCAN
+
+    X = _metric_data()
+    w = np.array([1.0, 1.0, 1e-3])
+    expected = _sklearn_DBSCAN(eps=eps, min_samples=5, metric="precomputed").fit(
+        cdist(X, X, metric="minkowski", p=p, w=w)
+    )
+    unweighted = _sklearn_DBSCAN(eps=eps, min_samples=5, metric="minkowski", p=p).fit(X)
+    # the weights must change the clustering for the check to mean anything
+    with pytest.raises(AssertionError):
+        assert_same_partition(expected.labels_, unweighted.labels_)
+
+    ran_onedal = _track_onedal_fit(monkeypatch)
+    result = DBSCAN(
+        eps=eps, min_samples=5, metric="minkowski", p=p, metric_params={"w": w}
+    ).fit(X)
+    assert not ran_onedal
+    _assert_same_clustering(expected, result)

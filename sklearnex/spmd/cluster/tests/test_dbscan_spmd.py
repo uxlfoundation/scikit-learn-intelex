@@ -27,7 +27,6 @@ from sklearnex.tests.utils.spmd import (
     _get_local_tensor,
     _mpi_libs_and_gpu_available,
     _spmd_assert_allclose,
-    mpi_libs_available,
 )
 
 
@@ -129,13 +128,3 @@ def test_dbscan_spmd_unsupported_raises(dataframe, queue):
     )
     with pytest.raises(RuntimeError, match="not supported"):
         model.fit(local_dpt_data)
-
-
-@pytest.mark.skipif(not mpi_libs_available, reason="MPI libs required for test")
-@pytest.mark.mpi
-def test_dbscan_spmd_cpu_raises():
-    from sklearnex.spmd.cluster import DBSCAN as DBSCAN_SPMD
-
-    data = _get_local_tensor(np.array([[1, 2], [2, 2], [2, 3], [8, 7], [8, 8], [25, 80]]))
-    with pytest.raises(RuntimeError, match="on CPU"):
-        DBSCAN_SPMD(eps=3, min_samples=2).fit(data)

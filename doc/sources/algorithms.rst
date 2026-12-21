@@ -232,7 +232,7 @@ Clustering
      - All parameters are supported except:
 
        - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
-       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``, where the degree is ``metric_params['p']`` if given and ``p`` otherwise
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
        - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
        - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
@@ -565,7 +565,7 @@ Clustering
      - All parameters are supported except:
 
        - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
-       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``, where the degree is ``metric_params['p']`` if given and ``p`` otherwise
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
        - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
        - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
@@ -834,7 +834,7 @@ Clustering
      - All parameters are supported except:
 
        - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
-       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``, where the degree is ``metric_params['p']`` if given and ``p`` otherwise
+       - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
        - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
        - ``algorithm`` not in [``'brute'``, ``'auto'``]
      - Only dense data is supported
