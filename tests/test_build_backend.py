@@ -219,9 +219,12 @@ def cmake_calls(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("prefix_layout", ["single", "split"])
-@pytest.mark.parametrize("soabi", ["cpython-313t-test", None])
+@pytest.mark.parametrize(
+    "soabi,gil_disabled",
+    [("cpython-313-test", 0), ("cpython-313t-test", 1), (None, None)],
+)
 def test_cmake_is_pointed_at_the_running_interpreter(
-    monkeypatch, tmp_path, cmake_calls, prefix_layout, soabi
+    monkeypatch, tmp_path, cmake_calls, prefix_layout, soabi, gil_disabled
 ):
     # Only the build driver's view of Python changes. The paths are synthetic,
     # and the subprocess is intercepted before any configuration runs.
@@ -235,11 +238,10 @@ def test_cmake_is_pointed_at_the_running_interpreter(
             executable=executable, prefix=prefix, base_prefix=base_prefix
         ),
     )
-    python_free_threaded = soabi is not None
     monkeypatch.setattr(
         build_backend,
         "get_config_var",
-        {"SOABI": soabi, "Py_GIL_DISABLED": int(python_free_threaded)}.get,
+        {"SOABI": soabi, "Py_GIL_DISABLED": gil_disabled}.get,
     )
 
     build_backend.custom_build_cmake_clib("host", is_lin=True)
@@ -249,7 +251,7 @@ def test_cmake_is_pointed_at_the_running_interpreter(
     expected_roots = f"{prefix};{base_prefix}" if prefix_layout == "split" else prefix
     assert f"-DPython_ROOT_DIR={expected_roots}" in configure
     assert f"-DEXPECTED_PYTHON_SOABI={soabi or ''}" in configure
-    expected_free_threaded = "ON" if python_free_threaded else "OFF"
+    expected_free_threaded = "ON" if gil_disabled else "OFF"
     assert f"-DSKLEARNEX_PYTHON_FREE_THREADED={expected_free_threaded}" in configure
 
 
