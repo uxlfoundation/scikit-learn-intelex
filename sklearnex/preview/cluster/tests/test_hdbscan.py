@@ -37,6 +37,7 @@ from onedal.tests.utils._dataframes_support import (
     torch_xpu_available,
 )
 from onedal.tests.utils._device_selection import is_sycl_device_available
+from sklearnex.tests.utils.misc import assert_same_partition
 
 if sklearn_check_version("1.9"):
     from sklearn.utils._array_api import (
@@ -126,14 +127,12 @@ def _assert_same_error(expected, result):
     assert str(result) == str(expected)
 
 
+# the labels scikit-learn gives noise, infinite and missing samples
+_OUTLIER_LABELS = (-1, -2, -3)
+
+
 def _assert_same_partition(expected, result):
-    """The same clustering, with the same special labels, in any numbering."""
-    expected, result = _as_numpy(expected), _as_numpy(result)
-    assert expected.shape == result.shape
-    for special in (-1, -2, -3):
-        assert_array_equal(expected == special, result == special)
-    pairs = set(zip(expected.tolist(), result.tolist()))
-    assert len(pairs) == len(set(expected.tolist())) == len(set(result.tolist()))
+    assert_same_partition(expected, result, special_labels=_OUTLIER_LABELS)
 
 
 # 'probabilities_' against scikit-learn's, which computes them in float64
