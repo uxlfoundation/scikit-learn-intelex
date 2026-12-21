@@ -35,13 +35,8 @@ def _union_over_ranks(classes: np.ndarray) -> np.ndarray:
     classes : numpy.ndarray of shape (n_global_classes,)
         Sorted unique labels of all processes.
     """
-    try:
-        from mpi4py import MPI
-    except ImportError as e:
-        raise ImportError(
-            "mpi4py is required by SPMD classifiers to agree on the classes "
-            "present across processes. Install it with 'pip install mpi4py'."
-        ) from e
+    from mpi4py import MPI
+
     return MPI.COMM_WORLD.allreduce(classes, op=np.union1d)
 
 

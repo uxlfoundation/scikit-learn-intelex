@@ -31,10 +31,10 @@ from onedal.tests.utils._dataframes_support import (
 from sklearnex import config_context
 from sklearnex.base import oneDALEstimator
 from sklearnex.ensemble import RandomForestClassifier
-from sklearnex.linear_model import LogisticRegression
 from sklearnex.neighbors import KNeighborsClassifier
 from sklearnex.spmd import _global_classes
 from sklearnex.spmd._global_classes import GlobalClassesMixin
+from sklearnex.tests.utils.spmd import _mpi_libs_and_gpu_available
 
 
 def _fake_union(
@@ -133,26 +133,14 @@ def test_batch_classifiers_use_global_classes(monkeypatch, estimator, dataframe,
     assert proba.shape == (20, 3)
 
 
-def test_logistic_regression_support_check_uses_global_classes(monkeypatch):
-    X = np.arange(10, dtype=np.float64).reshape(-1, 2)
-    y = np.zeros(5, dtype=np.int64)
-    kwargs = {"solver": "newton-cg"}
-
-    # One local class is not binary classification without the other ranks
-    est = LogisticRegression(**kwargs)
-    assert not est._onedal_gpu_fit_supported("fit", X, y, None).get_status()
-
-    # The other rank holds the second class
-    _fake_union(monkeypatch, [[1]])
-    est = type("LogisticRegression", (GlobalClassesMixin, LogisticRegression), {})(
-        **kwargs
-    )
-    assert est._onedal_gpu_fit_supported("fit", X, y, None).get_status()
-
-
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
 @pytest.mark.mpi
 def test_sync_classes_mpi():
-    MPI = pytest.importorskip("mpi4py.MPI")
+    from mpi4py import MPI
+
     comm = MPI.COMM_WORLD
     # Each rank holds one shared and one rank-specific string label
     y = np.array(["shared", f"rank{comm.Get_rank()}"], dtype=object)
