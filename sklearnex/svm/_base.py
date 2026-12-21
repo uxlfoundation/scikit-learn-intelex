@@ -787,7 +787,9 @@ class BaseSVC(BaseSVM):
                 max_iter = 10000
             if max_iter > 0 and xp.max(self.n_iter_) >= max_iter:
                 warnings.warn(
-                    "SVM failed to converge, increase the number of iterations.",
+                    "Solver terminated early (max_iter=%i)."
+                    "  Consider pre-processing your data with"
+                    " StandardScaler or MinMaxScaler." % max_iter,
                     ConvergenceWarning,
                 )
 
@@ -1078,7 +1080,9 @@ class BaseSVR(BaseSVM):
                 max_iter = 10000
             if max_iter > 0 and self.n_iter_ >= max_iter:
                 warnings.warn(
-                    "SVM failed to converge, increase the number of iterations.",
+                    "Solver terminated early (max_iter=%i)."
+                    "  Consider pre-processing your data with"
+                    " StandardScaler or MinMaxScaler." % max_iter,
                     ConvergenceWarning,
                 )
 
