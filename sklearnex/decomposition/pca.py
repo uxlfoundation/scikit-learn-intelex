@@ -33,7 +33,7 @@ from onedal.utils.validation import _num_features, _num_samples
 from .._device_offload import dispatch, wrap_output_data
 from .._utils import PatchingConditionsChain, register_hyperparameters
 from ..base import oneDALEstimator
-from ..utils._array_api import enable_array_api
+from ..utils._array_api import base_move_estimator_to, enable_array_api
 from ..utils.validation import validate_data
 
 if sklearn_check_version("1.9"):
@@ -80,6 +80,13 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             f"sklearn.decomposition.{class_name}.{method_name}"
         )
         X = data[0]
+        dal_ready = patching_status.and_conditions(
+            [
+                (not is_sparse(X), "oneDAL PCA does not support sparse data"),
+            ]
+        )
+        if not dal_ready:
+            return patching_status
 
         if method_name in ["fit", "fit_transform"]:
             # pulling shape of the input is required before offloading
@@ -109,23 +116,22 @@ class PCA(oneDALEstimator, _sklearn_PCA):
                         self._fit_svd_solver in ["covariance_eigh", "full"],
                         "Only 'covariance_eigh' and 'full' solvers are supported.",
                     ),
-                    (not is_sparse(X), "oneDAL PCA does not support sparse data"),
                 ]
             )
-            return patching_status
-
-        if method_name == "transform":
+        elif method_name == "transform":
+            # Can happen when calling `.set_params(whiten=True)` on a fitted object or similar.
             patching_status.and_conditions(
                 [
                     (
-                        hasattr(self, "_onedal_estimator"),
-                        "oneDAL model was not trained",
+                        not self.whiten
+                        or hasattr(self, "_onedal_estimator")
+                        or hasattr(self, "explained_variance_"),
+                        "Cannot recreate object with 'whiten=True' without all necessary arrays",
                     ),
                 ]
             )
-            return patching_status
 
-        raise RuntimeError(f"Unknown method {method_name} in {self.__class__.__name__}")
+        return patching_status
 
     _onedal_cpu_supported = _onedal_supported
     _onedal_gpu_supported = _onedal_supported
@@ -213,6 +219,8 @@ class PCA(oneDALEstimator, _sklearn_PCA):
 
     def fit(self, X, y=None):
         self._validate_params()
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
 
         dispatch(
             self,
@@ -277,7 +285,6 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             min(self.n_samples_, self.n_features_in_), xp
         )
 
-        self.components_ = self._onedal_estimator.components_[:n_components, ...]
         # oneDAL PCA eigenvalues are not guaranteed to be >=0 and must be clipped.
         # This is likely due to accumulated numerical error in the oneDAL calculation.
         self.explained_variance_ = xp.clip(
@@ -286,6 +293,9 @@ class PCA(oneDALEstimator, _sklearn_PCA):
         self.mean_ = self._onedal_estimator.mean_
 
         # set other fit attributes, first by modifying the onedal_estimator
+        self._onedal_estimator.components_ = self._onedal_estimator.components_[
+            :n_components, ...
+        ]
         self._onedal_estimator.singular_values_ = self._onedal_estimator.singular_values_[
             :n_components
         ]
@@ -293,11 +303,29 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             self._onedal_estimator.explained_variance_ratio_[:n_components]
         )
 
+        self.components_ = self._onedal_estimator.components_[:n_components, ...]
         self.singular_values_ = self._onedal_estimator.singular_values_
         self.explained_variance_ratio_ = self._onedal_estimator.explained_variance_ratio_
 
         # return X for use in fit_transform, as it is validated and ready
         return X
+
+    def _create_onedal_model_from_fitted_attrs(self, whiten=None) -> None:
+        if not hasattr(self, "_onedal_estimator"):
+            onedal_params = {
+                "n_components": self.n_components_,
+                "is_deterministic": True,
+                "method": "svd" if self._fit_svd_solver == "full" else "cov",
+                "whiten": self.whiten if whiten is None else whiten,
+            }
+            self._onedal_estimator = self._onedal_PCA(**onedal_params)
+
+        self._onedal_estimator.n_components_ = self.n_components_
+        self._onedal_estimator.mean_ = self.mean_
+        self._onedal_estimator.components_ = self.components_
+        if hasattr(self, "explained_variance_"):
+            self._onedal_estimator.explained_variance_ = self.explained_variance_
+        self._onedal_estimator._create_model()
 
     @wrap_output_data
     def transform(self, X):
@@ -323,6 +351,9 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             reset=False,
         )
 
+        if not hasattr(self, "_onedal_estimator"):
+            self._create_onedal_model_from_fitted_attrs()
+
         return self._onedal_estimator.predict(X, queue=queue)
 
     def _onedal_fit_transform(self, X, queue=None):
@@ -332,6 +363,8 @@ class PCA(oneDALEstimator, _sklearn_PCA):
     @wrap_output_data
     def fit_transform(self, X, y=None):
         self._validate_params()
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
         return dispatch(
             self,
             "fit_transform",
@@ -342,36 +375,46 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             X,
         )
 
-    def inverse_transform(self, X):
-        if sklearn_check_version("1.9"):
-            check_same_namespace(
-                X, self, attribute="components_", method="inverse_transform"
+    if not sklearn_check_version("1.9"):
+
+        def inverse_transform(self, X):
+            # sklearn does not properly input check inverse_transform using
+            # ``validate_data`` (as of sklearn 1.7). Yielding the namespace
+            # in this way will conform to sklearn and various inputs without
+            # causing issues with dimensionality checks, array api support,
+            # etc. evaluated in ``validate_data``. This is a special solution.
+            xp = (
+                func()
+                if (func := getattr(X, "__array_namespace__", None))
+                else get_namespace(X)[0]
             )
-        # sklearn does not properly input check inverse_transform using
-        # ``validate_data`` (as of sklearn 1.7). Yielding the namespace
-        # in this way will conform to sklearn and various inputs without
-        # causing issues with dimensionality checks, array api support,
-        # etc. evaluated in ``validate_data``. This is a special solution.
-        xp = (
-            func()
-            if (func := getattr(X, "__array_namespace__", None))
-            else get_namespace(X)[0]
+
+            mean = self.mean_
+            if self.whiten:
+                components = (
+                    xp.sqrt(self.explained_variance_[:, np.newaxis]) * self.components_
+                )
+            else:
+                components = self.components_
+
+            if not _is_numpy_namespace(xp):
+                # Force matching type to input data if possible
+                components = xp.asarray(components, device=X.device)
+                mean = xp.asarray(mean, device=X.device)
+
+            return X @ components + mean
+
+    def __sklearn_array_api_convert__(self, converter):
+        out, is_fitted, is_supported_device = base_move_estimator_to(
+            self, converter, ["_onedal_estimator"], "_components_"
         )
-
-        mean = self.mean_
-        if self.whiten:
-            components = (
-                xp.sqrt(self.explained_variance_[:, np.newaxis]) * self.components_
-            )
-        else:
-            components = self.components_
-
-        if not _is_numpy_namespace(xp):
-            # Force matching type to input data if possible
-            components = xp.asarray(components, device=X.device)
-            mean = xp.asarray(mean, device=X.device)
-
-        return X @ components + mean
+        if is_fitted and is_supported_device:
+            if hasattr(self, "_onedal_estimator"):
+                whiten = self._onedal_estimator.whiten
+            else:
+                whiten = self.whiten
+            out._create_onedal_model_from_fitted_attrs(whiten=whiten)
+        return out
 
     # set properties for deleting the onedal_estimator model if:
     # n_components_, components_, mean_ or explained_variance_ are
@@ -389,6 +432,12 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             self._onedal_estimator._onedal_model = None
         self._n_components_ = value
 
+    @n_components_.deleter
+    def n_components_(self):
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
+        del self._n_components_
+
     @property
     def components_(self):
         return self._components_
@@ -399,6 +448,12 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             self._onedal_estimator.components_ = value
             self._onedal_estimator._onedal_model = None
         self._components_ = value
+
+    @components_.deleter
+    def components_(self):
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
+        del self._components_
 
     @property
     def mean_(self):
@@ -411,6 +466,12 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             self._onedal_estimator._onedal_model = None
         self._mean_ = value
 
+    @mean_.deleter
+    def mean_(self):
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
+        del self._mean_
+
     @property
     def explained_variance_(self):
         return self._explained_variance_
@@ -422,7 +483,15 @@ class PCA(oneDALEstimator, _sklearn_PCA):
             self._onedal_estimator._onedal_model = None
         self._explained_variance_ = value
 
+    @explained_variance_.deleter
+    def explained_variance_(self):
+        if hasattr(self, "_onedal_estimator"):
+            del self._onedal_estimator
+        del self._explained_variance_
+
     fit.__doc__ = _sklearn_PCA.fit.__doc__
     transform.__doc__ = _sklearn_PCA.transform.__doc__
     fit_transform.__doc__ = _sklearn_PCA.fit_transform.__doc__
-    inverse_transform.__doc__ = _sklearn_PCA.inverse_transform.__doc__
+
+    if not sklearn_check_version("1.9"):
+        inverse_transform.__doc__ = _sklearn_PCA.inverse_transform.__doc__
