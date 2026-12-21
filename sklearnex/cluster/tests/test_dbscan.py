@@ -263,6 +263,31 @@ def test_dbscan_minkowski_degree(monkeypatch, p, metric_params, eps):
     reason="oneDAL computes only the euclidean distance before 2026.3",
 )
 @pytest.mark.parametrize(
+    "p,metric_params,expected_label",
+    [(2, {"p": 1}, -1), (1, {"p": 2}, 0), (1, {"p": 3}, 0)],
+)
+def test_dbscan_minkowski_degree_in_metric_params_takes_precedence(
+    monkeypatch, p, metric_params, expected_label
+):
+    from sklearnex.cluster import DBSCAN
+
+    # neighbors on the diagonal are 2 apart in L1 and below 1.5 for every higher degree
+    X = np.repeat(np.arange(10.0)[:, None], 2, axis=1)
+    params = {"eps": 1.5, "min_samples": 2, "metric": "minkowski"}
+    ran_onedal = _track_onedal_fit(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = DBSCAN(p=p, metric_params=metric_params, **params).fit(X)
+    assert ran_onedal
+    # all noise or one cluster, the opposite of what the p argument would give
+    assert_array_equal(_as_numpy(result.labels_), np.full(X.shape[0], expected_label))
+
+
+@pytest.mark.skipif(
+    not daal_check_version((2026, "P", 300)),
+    reason="oneDAL computes only the euclidean distance before 2026.3",
+)
+@pytest.mark.parametrize(
     "metric,eps",
     [("euclidean", 1.5), ("manhattan", 2.5), ("chebyshev", 1.0), ("cosine", 0.05)],
 )
