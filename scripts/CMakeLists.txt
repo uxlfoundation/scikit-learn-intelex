@@ -128,6 +128,15 @@ message(STATUS "Python_EXECUTABLE:" ${Python_EXECUTABLE})
 message(STATUS "Python_SOABI:" ${Python_SOABI})
 find_package(pybind11 2.13 REQUIRED)
 
+if(WIN32 AND NOT PYTHON_IS_DEBUG)
+    # --debug adds symbols and assertions without changing the interpreter ABI.
+    # A release Python installation may also ship its optional debug library.
+    get_target_property(python_module_configs Python::Module IMPORTED_CONFIGURATIONS)
+    if("RELEASE" IN_LIST python_module_configs)
+        set_property(TARGET Python::Module PROPERTY MAP_IMPORTED_CONFIG_DEBUG RELEASE)
+    endif()
+endif()
+
 if(IFACE STREQUAL "host")
     set(TARGET "_onedal_py_host")
 
