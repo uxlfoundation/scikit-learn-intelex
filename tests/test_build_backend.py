@@ -218,13 +218,25 @@ def cmake_calls(monkeypatch, tmp_path):
     return calls
 
 
+@pytest.fixture
+def python_config(monkeypatch):
+    get_config_var = build_backend.get_config_var
+    overrides = {}
+
+    def get_test_config_var(name):
+        return overrides[name] if name in overrides else get_config_var(name)
+
+    monkeypatch.setattr(build_backend, "get_config_var", get_test_config_var)
+    return overrides
+
+
 @pytest.mark.parametrize("prefix_layout", ["single", "split"])
 @pytest.mark.parametrize(
     "soabi,gil_disabled",
     [("cpython-313-test", 0), ("cpython-313t-test", 1), (None, None)],
 )
 def test_cmake_is_pointed_at_the_running_interpreter(
-    monkeypatch, tmp_path, cmake_calls, prefix_layout, soabi, gil_disabled
+    monkeypatch, tmp_path, cmake_calls, python_config, prefix_layout, soabi, gil_disabled
 ):
     # Only the build driver's view of Python changes. The paths are synthetic,
     # and the subprocess is intercepted before any configuration runs.
@@ -238,11 +250,7 @@ def test_cmake_is_pointed_at_the_running_interpreter(
             executable=executable, prefix=prefix, base_prefix=base_prefix
         ),
     )
-    monkeypatch.setattr(
-        build_backend,
-        "get_config_var",
-        {"SOABI": soabi, "Py_GIL_DISABLED": gil_disabled}.get,
-    )
+    python_config.update(SOABI=soabi, Py_GIL_DISABLED=gil_disabled)
 
     build_backend.custom_build_cmake_clib("host", is_lin=True)
 
@@ -257,23 +265,22 @@ def test_cmake_is_pointed_at_the_running_interpreter(
 
 @pytest.mark.parametrize("changed_setting", ["executable", "SOABI"])
 def test_cmake_build_directory_is_specific_to_python(
-    monkeypatch, tmp_path, cmake_calls, changed_setting
+    monkeypatch, tmp_path, cmake_calls, python_config, changed_setting
 ):
     interpreter = types.SimpleNamespace(
         executable=str(tmp_path / "python"),
         prefix=str(tmp_path),
         base_prefix=str(tmp_path),
     )
-    config = {"SOABI": "cpython-313-test"}
+    python_config["SOABI"] = "cpython-313-test"
     monkeypatch.setattr(build_backend, "sys", interpreter)
-    monkeypatch.setattr(build_backend, "get_config_var", config.get)
 
     build_backend.custom_build_cmake_clib("host")
     build_backend.custom_build_cmake_clib("host")
     if changed_setting == "executable":
         interpreter.executable = str(tmp_path / "other-python")
     else:
-        config["SOABI"] = "cpython-313t-test"
+        python_config["SOABI"] = "cpython-313t-test"
     build_backend.custom_build_cmake_clib("host")
 
     first, second, third = [
