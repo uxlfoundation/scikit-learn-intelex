@@ -781,7 +781,11 @@ class BaseSVC(BaseSVM):
             self.n_iter_ = xp.full((length,), self._onedal_estimator.n_iter_)
         if getattr(self._onedal_estimator, "valid_n_iter", False):
             max_iter = int(self.max_iter)
-            if max_iter > 0 and xp.max(self.n_iter_) >= int(max_iter):
+            if max_iter == -1:
+                # This is hard-coded in the onedal wrapper. SHould be modified
+                # here if that logic is changed.
+                max_iter = 10000
+            if max_iter > 0 and xp.max(self.n_iter_) >= max_iter:
                 warnings.warn(
                     "SVM failed to converge, increase the number of iterations.",
                     ConvergenceWarning,
@@ -1068,7 +1072,11 @@ class BaseSVR(BaseSVM):
             self.n_iter_ = self._onedal_estimator.n_iter_
         if getattr(self._onedal_estimator, "valid_n_iter", False):
             max_iter = int(self.max_iter)
-            if max_iter > 0 and self.n_iter_ >= int(max_iter):
+            if max_iter == -1:
+                # This is hard-coded in the onedal wrapper. SHould be modified
+                # here if that logic is changed.
+                max_iter = 10000
+            if max_iter > 0 and self.n_iter_ >= max_iter:
                 warnings.warn(
                     "SVM failed to converge, increase the number of iterations.",
                     ConvergenceWarning,
