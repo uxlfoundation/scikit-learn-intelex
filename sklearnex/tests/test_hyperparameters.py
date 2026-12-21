@@ -50,10 +50,8 @@ if daal_check_version((2025, "P", 700)):
     test_estimators.append([EmpiricalCovariance, "compute", "fit", "cpu_grain_size", 2])
     test_estimators.append([PCA, "compute", "fit", "cpu_macro_block", 10])
 
-if daal_check_version((2026, "P", 500)):
-    test_estimators.append(
-        [DBSCAN, "compute", "fit", "cpu_kd_tree_max_column_count", 3]
-    )
+if daal_check_version((2026, "P", 600)):
+    test_estimators.append([DBSCAN, "compute", "fit", "cpu_kd_tree_max_column_count", 3])
 
 
 def call_estimator(estimator_object, estimator_type, op, X, y=None):
