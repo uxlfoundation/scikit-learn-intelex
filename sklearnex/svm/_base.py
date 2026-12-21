@@ -712,7 +712,9 @@ class BaseSVC(BaseSVM):
             # Comment 2026-02-24: this causes it to fit the model twice.
             # It looks redundant, but is required when using GPU offloading due to
             # needing functionalities from sklearn that are not provided by oneDAL.
-            clf_base.fit(X, y)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=ConvergenceWarning)
+                clf_base.fit(X, y)
 
             # Forced use of FrozenEstimator starting in sklearn 1.6
             clf_base = FrozenEstimator(clf_base)
