@@ -362,12 +362,34 @@ class GBTDAALBaseModel:
             return predict_result.prediction.ravel()
 
     def _predict_catboost_binary(
-        self, X, resultsToEvaluate, pred_contribs, pred_interactions
-    ):
+        self,
+        X: np.ndarray,
+        result_type: str,
+        pred_contribs: bool,
+        pred_interactions: bool,
+    ) -> np.ndarray:
+        """Compute binary CatBoost predictions from the adjusted margin.
+
+        Parameters
+        ----------
+        X : array-like
+            Input features.
+        result_type : str
+            Whether to compute class labels or probabilities.
+        pred_contribs : bool
+            Compute SHAP contributions.
+        pred_interactions : bool
+            Compute SHAP interactions.
+
+        Returns
+        -------
+        ndarray
+            Predicted class indices, probabilities, or SHAP values.
+        """
         margin = self._predict_catboost_binary_margin(X, pred_contribs, pred_interactions)
         if pred_contribs or pred_interactions:
             return margin
-        if resultsToEvaluate == "computeClassLabels":
+        if result_type == "computeClassLabels":
             _, _, threshold = self._catboost_binary_params
             return (margin > threshold).astype(np.int64)
         return np.column_stack((expit(-margin), expit(margin)))
