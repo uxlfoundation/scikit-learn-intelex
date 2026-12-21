@@ -14,8 +14,10 @@
 # limitations under the License.
 # ==============================================================================
 from array_api_compat import is_array_api_obj
+from numpy.testing import assert_array_equal
 
 from daal4py.sklearn._utils import sklearn_check_version
+from onedal.tests.utils._dataframes_support import _as_numpy
 
 if sklearn_check_version("1.9"):
     import warnings
@@ -77,3 +79,27 @@ if sklearn_check_version("1.9"):
 
 else:
     __all__ = []
+
+
+def assert_same_partition(expected, result, special_labels=(-1,)):
+    """Check two clusterings for the same partition, up to a renaming of clusters.
+
+    Parameters
+    ----------
+    expected : array-like of shape (n_samples,)
+        Reference cluster labels.
+    result : array-like of shape (n_samples,)
+        Cluster labels to check.
+    special_labels : tuple of int, default=(-1,)
+        Labels that mark samples outside every cluster, such as noise; they
+        must match exactly instead of up to renaming.
+    """
+    expected, result = _as_numpy(expected), _as_numpy(result)
+    assert expected.shape == result.shape
+    for special in special_labels:
+        assert_array_equal(expected == special, result == special)
+    pairs = set(zip(expected.tolist(), result.tolist()))
+    assert len(pairs) == len(set(expected.tolist())) == len(set(result.tolist()))
+
+
+__all__ += ["assert_same_partition"]

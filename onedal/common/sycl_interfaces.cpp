@@ -224,15 +224,17 @@ bool matches_backend_and_type(const std::optional<sycl::backend>& be,
 // Selects devices matching a filter selector string: a comma-separated list of filters,
 // each of the form ``backend:device_type:device_num`` with every component optional and
 // in any order. ``device_num`` counts devices matching the filter's backend and device
-// type. Matching devices are scored by ``sycl::default_selector_v``. Throws
-// ``std::invalid_argument`` if the string is malformed.
+// type, skipping devices rejected by ``sycl::default_selector_v``. Matching devices are
+// scored by ``sycl::default_selector_v``. Throws ``std::invalid_argument`` if the string
+// is malformed.
 class filter_selector {
 public:
     explicit filter_selector(const std::string& fs) {
         std::vector<std::pair<filter, std::optional<int>>> parsed;
         for (const auto& filter_str : tokenize(fs, ',')) {
             auto tokens = tokenize(filter_str, ':');
-            if (tokens.size() > 3) {
+            // A filter made only of ':' separators has no components and is malformed
+            if (tokens.empty() || tokens.size() > 3) {
                 throw_invalid_filter(fs);
             }
 
@@ -260,7 +262,9 @@ public:
             if (device_num) {
                 int idx = 0;
                 for (const auto& d : get_devices()) {
-                    if (!matches_backend_and_type(f.backend, f.device_type, d)) {
+                    // Count devices the same way as dpctl's SyclDevice.filter_string
+                    if (sycl::default_selector_v(d) < 0 ||
+                        !matches_backend_and_type(f.backend, f.device_type, d)) {
                         continue;
                     }
                     if (idx++ == *device_num) {
