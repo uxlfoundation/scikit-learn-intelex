@@ -18,6 +18,7 @@ import contextlib
 import gc
 import itertools
 import json
+import math
 import pickle
 import unittest
 import warnings
@@ -1015,6 +1016,248 @@ def test_lgb_early_stop():
     )
 
 
+@pytest.mark.parametrize("boosting", ["gbdt", "dart"])
+@pytest.mark.parametrize("from_treelite", [False, True])
+def test_lgb_binary_sigmoid_and_missing(boosting: str, from_treelite: bool) -> None:
+    """Compare probabilities and unscaled SHAP values to LightGBM.
+
+    Parameters
+    ----------
+    boosting : str
+        LightGBM boosting mode.
+    from_treelite : bool
+        Whether to convert via Treelite.
+    """
+    X = np.arange(-40, 0, dtype=np.float64).reshape(-1, 1)
+    y = (X[:, 0] >= -15).astype(int)
+    model = lgb.train(
+        {
+            "objective": "binary",
+            "sigmoid": 2.5,
+            "use_missing": False,
+            "boosting": boosting,
+            "drop_rate": 0.8,
+            "skip_drop": 0.0,
+            "min_data_in_leaf": 2,
+            "num_threads": 1,
+            "verbosity": -1,
+        },
+        lgb.Dataset(X, y),
+        num_boost_round=8,
+    )
+    X_test = np.array([[-35.0], [-5.0], [0.0], [np.nan]])
+    expected = model.predict(X_test)
+    assert expected[-1] == expected[-2]
+    assert expected[0] != expected[-1]
+    converted = d4p.mb.convert_model(
+        treelite.frontend.from_lightgbm(model) if from_treelite else model
+    )
+    np.testing.assert_allclose(
+        converted.predict_proba(X_test)[:, 1], expected, rtol=1e-5, atol=1e-5
+    )
+    shap_values = model.predict(X_test, pred_contrib=True)
+    np.testing.assert_allclose(
+        converted.predict(X_test, pred_contribs=True), shap_values, rtol=1e-5, atol=1e-5
+    )
+    np.testing.assert_allclose(
+        converted.predict(X_test, pred_interactions=True).sum(axis=-1),
+        shap_values,
+        rtol=1e-5,
+        atol=1e-5,
+    )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("objective,boosting", [("regression", "gbdt"), ("binary", "rf")])
+def test_lgb_zero_as_missing(dtype: type, objective: str, boosting: str) -> None:
+    """Check LightGBM's near-zero missing interval and ordinary split.
+
+    Parameters
+    ----------
+    dtype : type
+        Precision of the prediction data.
+    objective : str
+        LightGBM objective.
+    boosting : str
+        LightGBM boosting mode.
+    """
+    X = np.tile([-12, -9, -6, -5, -4, -3, -2, -1, 0, 0, 3, 4, 5, np.nan], 20)
+    y = np.tile([-3, -3, -3, 5, 5, 5, 5, 5, -3, -3, 5, 5, 5, -3], 20)
+    model = lgb.train(
+        {
+            "objective": objective,
+            "boosting": boosting,
+            "zero_as_missing": True,
+            "max_depth": 3,
+            "min_data_in_leaf": 2,
+            "bagging_fraction": 0.8,
+            "bagging_freq": 1,
+            "num_threads": 1,
+            "verbosity": -1,
+        },
+        lgb.Dataset(X.reshape(-1, 1), y > 0 if objective == "binary" else y),
+        num_boost_round=3,
+    )
+    split = model.dump_model()["tree_info"][0]["tree_structure"]
+    assert split["missing_type"] == "Zero"
+    assert split["default_left"] and split["threshold"] < -1.0
+    threshold = np.float32(split["threshold"])
+    just_above = np.nextafter(threshold, np.float32(np.inf))
+    edge = dtype(_LGB_ZERO_THRESHOLD)
+    outside = np.nextafter(edge, dtype(np.inf))
+    test = np.array(
+        [threshold, just_above, -outside, -edge, -0.0, 0.0, edge, outside, np.nan],
+        dtype=dtype,
+    ).reshape(-1, 1)
+    original = test.copy()
+    expected = model.predict(test)
+    assert expected[0] != expected[1]
+    assert expected[-2] != expected[-1]
+    converted = d4p.mb.convert_model(model)
+    if objective == "binary":
+        actual = converted.predict_proba(test)[:, 1]
+    else:
+        actual = converted.predict(test)
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
+    np.testing.assert_allclose(
+        converted.predict(test, pred_contribs=True, raw_score=True),
+        model.predict(test, pred_contrib=True),
+        atol=1e-5,
+    )
+    np.testing.assert_array_equal(test, original)
+
+
+@pytest.mark.parametrize(
+    "objective",
+    [
+        "regression",
+        "regression_sqrt",
+        "gamma",
+        "cross_entropy_lambda",
+        "binary",
+        "multiclass",
+        "multiclassova",
+    ],
+)
+@pytest.mark.parametrize("from_treelite", [False, True])
+def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
+    """Compare raw sums and transformed averages to LightGBM.
+
+    Parameters
+    ----------
+    objective : str
+        Objective used to train the LightGBM random forest.
+    from_treelite : bool
+        Whether to convert via Treelite.
+    """
+    rng = np.random.default_rng(16)
+    X = rng.normal(size=(200, 3))
+    params = {
+        "boosting": "rf",
+        "objective": objective,
+        "bagging_fraction": 0.8,
+        "bagging_freq": 1,
+        "feature_fraction": 0.8,
+        "num_threads": 1,
+        "verbosity": -1,
+    }
+    if objective == "regression_sqrt":
+        params.update(objective="regression", reg_sqrt=True)
+
+    if objective.startswith("multiclass"):
+        params.update(num_class=3, sigmoid=2.5)
+        y = np.digitize(X[:, 0], [-0.5, 0.5])
+    elif objective in ("binary", "cross_entropy_lambda"):
+        params["sigmoid"] = 2.5
+        y = (X[:, 0] > 0).astype(int)
+    else:
+        y = np.exp(X[:, 0] / 2)
+    model = lgb.train(params, lgb.Dataset(X, y), num_boost_round=5)
+    X_test = X[:20].copy()
+    X_test[::3, 0] = np.nan
+
+    converted = d4p.mb.convert_model(
+        treelite.frontend.from_lightgbm(model) if from_treelite else model
+    )
+    expected_raw = model.predict(X_test, raw_score=True)
+    np.testing.assert_allclose(
+        converted.predict(X_test, raw_score=True), expected_raw, rtol=1e-5, atol=1e-5
+    )
+    expected = model.predict(X_test)
+    if objective == "binary" or objective.startswith("multiclass"):
+        if objective == "binary":
+            expected = np.column_stack((1 - expected, expected))
+        assert converted.is_classifier_
+        np.testing.assert_allclose(converted.predict_proba(X_test), expected, atol=1e-6)
+        np.testing.assert_array_equal(converted.predict(X_test), expected.argmax(axis=1))
+    else:
+        assert converted.is_regressor_
+        np.testing.assert_allclose(converted.predict(X_test), expected, atol=1e-6)
+
+    if not objective.startswith("multiclass"):
+        expected_shap = model.predict(X_test, pred_contrib=True)
+        np.testing.assert_allclose(
+            converted.predict(X_test, pred_contribs=True, raw_score=True),
+            expected_shap,
+            atol=1e-5,
+        )
+
+
+@pytest.mark.parametrize("boosting", ["gbdt", "dart"])
+@pytest.mark.parametrize("from_treelite", [False, True])
+@pytest.mark.parametrize("num_class", [2, 3])
+def test_lgb_multiclass_ova(boosting: str, from_treelite: bool, num_class: int) -> None:
+    """Compare one-vs-all margins, probabilities and labels to LightGBM.
+
+    Parameters
+    ----------
+    boosting : str
+        LightGBM boosting mode.
+    from_treelite : bool
+        Whether to convert via Treelite.
+    num_class : int
+        Number of one-vs-all outputs.
+    """
+    rng = np.random.default_rng(17)
+    X = rng.normal(size=(300, 4))
+    y = np.digitize(X[:, 0] + 0.5 * X[:, 1], [-1.0, 0.3][: num_class - 1])
+    X[::17, 0] = np.nan
+    model = lgb.train(
+        {
+            "objective": "multiclassova",
+            "num_class": num_class,
+            "sigmoid": 2.5,
+            "boosting": boosting,
+            "drop_rate": 0.8,
+            "skip_drop": 0.0,
+            "num_threads": 1,
+            "verbosity": -1,
+        },
+        lgb.Dataset(X, y),
+        num_boost_round=12,
+    )
+    if boosting == "dart":
+        assert model.dump_model()["tree_info"][0]["shrinkage"] < 1.0
+
+    X_test = rng.normal(size=(40, 4))
+    X_test[::3, 0] = np.nan
+    expected = model.predict(X_test)
+    if num_class > 2:
+        assert not np.allclose(expected.sum(axis=1), 1)
+    converted = d4p.mb.convert_model(
+        treelite.frontend.from_lightgbm(model) if from_treelite else model
+    )
+    assert converted.is_classifier_
+    assert not converted.supports_shap_
+    np.testing.assert_allclose(
+        converted.predict(X_test, raw_score=True),
+        model.predict(X_test, raw_score=True),
+        atol=1e-6,
+    )
+    np.testing.assert_allclose(converted.predict_proba(X_test), expected, atol=1e-6)
+    np.testing.assert_array_equal(converted.predict(X_test), expected.argmax(axis=1))
+
+
 def test_lgb_unsupported():
     X, y = make_regression(n_samples=10, n_features=4, random_state=123)
     lgb_model = lgb.train(
@@ -1022,47 +1265,6 @@ def test_lgb_unsupported():
         num_boost_round=5,
         params={
             "linear_tree": True,
-            "max_depth": 3,
-            "num_leaves": 6,
-            "min_data_in_leaf": 2,
-            "min_data_in_bin": 1,
-            "min_sum_hessian_in_leaf": 1e-10,
-            "num_threads": 1,
-            "verbose": -1,
-            "seed": 123,
-            "deterministic": True,
-        },
-    )
-    with pytest.raises(TypeError):
-        d4p.mb.convert_model(lgb_model)
-
-    lgb_model = lgb.train(
-        train_set=lgb.Dataset(X, y),
-        num_boost_round=5,
-        params={
-            "boosting": "dart",
-            "learning_rate": 0.5,
-            "max_depth": 3,
-            "num_leaves": 6,
-            "min_data_in_leaf": 2,
-            "min_data_in_bin": 1,
-            "min_sum_hessian_in_leaf": 1e-10,
-            "num_threads": 1,
-            "verbose": -1,
-            "seed": 123,
-            "deterministic": True,
-        },
-    )
-    with pytest.raises(TypeError):
-        d4p.mb.convert_model(lgb_model)
-
-    lgb_model = lgb.train(
-        train_set=lgb.Dataset(X, y),
-        num_boost_round=5,
-        params={
-            "boosting": "rf",
-            "bagging_fraction": 0.5,
-            "feature_fraction": 0.5,
             "max_depth": 3,
             "num_leaves": 6,
             "min_data_in_leaf": 2,
@@ -1392,6 +1594,83 @@ def test_catboost_binary_classification(
 
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("probability", [None, 0.0, 0.75, 1.0])
+def test_catboost_binary_probability_threshold(
+    dtype: type, probability: float | None
+) -> None:
+    """Check CatBoost labels at a decision threshold and on either side.
+
+    Parameters
+    ----------
+    dtype : type
+        Precision of the input features.
+    probability : float or None
+        Custom probability threshold, or None for CatBoost's default.
+    """
+    X = np.arange(32, dtype=dtype).reshape(-1, 1)
+    y = np.where(X[:, 0] < 16, "red", "blue")
+    booster = cb.CatBoostClassifier(
+        iterations=3, depth=2, thread_count=1, allow_writing_files=False, verbose=False
+    ).fit(X, y)
+    booster.set_probability_threshold(probability)
+    logit = -math.log(1 / probability - 1) if probability == 0.75 else 0.0
+    for bias in (logit - 1e-12, logit, logit + 1e-12, 1000.0, -1000.0):
+        booster.set_scale_and_bias(0.0, bias)
+        converted = d4p.mb.convert_model(booster)
+        np.testing.assert_array_equal(converted.classes_, booster.classes_)
+        np.testing.assert_array_equal(
+            converted.predict(X, return_labels=True), booster.predict(X)
+        )
+        np.testing.assert_array_equal(
+            converted.classes_[converted.predict(X)], booster.predict(X)
+        )
+        np.testing.assert_allclose(
+            converted.predict(X, raw_score=True),
+            booster.predict(X, prediction_type="RawFormulaVal"),
+        )
+        np.testing.assert_allclose(converted.predict_proba(X), booster.predict_proba(X))
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("unused_classes", [False, True])
+def test_catboost_multiclass_labels(unused_classes: bool) -> None:
+    """Check label order and persistence for a directly imported classifier.
+
+    Parameters
+    ----------
+    unused_classes : bool
+        Whether the booster declares classes that are absent from training.
+    """
+    X = np.arange(48, dtype=np.float64).reshape(-1, 1)
+    labels = [0, 2, 4] if unused_classes else ["red", "green", "blue"]
+    class_params = {"classes_count": 5} if unused_classes else {"class_names": labels}
+    y = np.repeat(labels, 16)
+    booster = cb.train(
+        cb.Pool(X, y),
+        params={
+            "loss_function": "MultiClass",
+            "depth": 3,
+            "thread_count": 1,
+            "allow_writing_files": False,
+            "verbose": False,
+        }
+        | class_params,
+        num_boost_round=8,
+    )
+    converted = pickle.loads(pickle.dumps(d4p.mb.convert_model(booster)))
+    np.testing.assert_array_equal(converted.classes_, labels)
+    np.testing.assert_array_equal(
+        converted.predict(X, return_labels=True),
+        booster.predict(X, prediction_type="Class").ravel(),
+    )
+    expected = booster.predict(X, prediction_type="Probability")
+    if unused_classes:
+        expected = expected[:, labels]
+    np.testing.assert_allclose(converted.predict_proba(X), expected, atol=1e-6)
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
 @pytest.mark.parametrize("grow_policy", ["SymmetricTree", "Lossguide"])
 @pytest.mark.parametrize("nan_mode", ["Forbidden", "Min", "Max"])
 @pytest.mark.parametrize("sklearn_class", [False, True])
@@ -1435,6 +1714,40 @@ def test_catboost_multiclass_classification(
         cb_model.predict(X_test, prediction_type="Class").reshape(-1),
         atol=1e-5,
         rtol=1e-5,
+    )
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("grow_policy", ["SymmetricTree", "Lossguide"])
+def test_catboost_per_feature_nan_mode(grow_policy: str) -> None:
+    """Compare splits with different NaN policies to CatBoost.
+
+    Parameters
+    ----------
+    grow_policy : str
+        CatBoost tree growth policy.
+    """
+    values = [np.nan, -2.0, -1.0, 1.0, 2.0]
+    X = np.array([(a, b) for a in values for b in values] * 4)
+    y = 8 * np.nan_to_num(X[:, 0], nan=7) + 5 * np.nan_to_num(X[:, 1], nan=-7)
+    model = cb.CatBoostRegressor(
+        nan_mode="Min",
+        per_float_feature_quantization=["0:nan_mode=Max"],
+        grow_policy=grow_policy,
+        depth=3,
+        iterations=8,
+        random_seed=123,
+        thread_count=1,
+        verbose=False,
+        allow_writing_files=False,
+    ).fit(X, y)
+
+    X_test = X[:25]
+    np.testing.assert_allclose(
+        d4p.mb.convert_model(model).predict(X_test),
+        model.predict(X_test, prediction_type="RawFormulaVal"),
+        rtol=1e-5,
+        atol=1e-5,
     )
 
 
@@ -1756,24 +2069,6 @@ def test_unsupported_multiclass(from_treelite):
             xgb_model if not from_treelite else treelite.frontend.from_xgboost(xgb_model)
         )
 
-    lgb_model = lgb.train(
-        train_set=lgb.Dataset(X, y),
-        num_boost_round=3,
-        params={
-            "objective": "multiclassova",
-            "num_class": 3,
-            "num_leaves": 5,
-            "num_threads": 1,
-            "verbose": -1,
-            "seed": 123,
-            "deterministic": True,
-        },
-    )
-    with pytest.raises(TypeError):
-        d4p.mb.convert_model(
-            lgb_model if not from_treelite else treelite.frontend.from_lightgbm(lgb_model)
-        )
-
 
 @pytest.mark.parametrize(
     "estimator,is_regression,expect_regressor,expect_warning,tl_predict",
@@ -1898,6 +2193,45 @@ def test_treelite_unsupported():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             d4p_model = d4p.mb.convert_model(tl_model)
+
+
+def test_treelite_binary_sigmoid_with_base_score() -> None:
+    """Check that sigmoid scaling applies to the base score and tree leaves."""
+    builder = treelite.model_builder.ModelBuilder(
+        threshold_type="float32",
+        leaf_output_type="float32",
+        metadata=treelite.model_builder.Metadata(
+            num_feature=1,
+            task_type="kBinaryClf",
+            average_tree_output=False,
+            num_target=1,
+            num_class=[1],
+            leaf_vector_shape=(1, 1),
+        ),
+        tree_annotation=treelite.model_builder.TreeAnnotation(
+            num_tree=1, target_id=[0], class_id=[0]
+        ),
+        postprocessor=treelite.model_builder.PostProcessorFunc(
+            name="sigmoid", sigmoid_alpha=2.5
+        ),
+        base_scores=[-0.4],
+    )
+    builder.start_tree()
+    builder.start_node(0)
+    builder.leaf(0.9)
+    builder.sum_hess(1.0)
+    builder.end_node()
+    builder.end_tree()
+
+    model = builder.commit()
+    converted = d4p.mb.convert_model(model)
+    X = np.array([[0.0]], dtype=np.float32)
+    probabilities = treelite.gtil.predict(model, X, nthread=1).reshape(-1)
+    np.testing.assert_allclose(converted.predict_proba(X)[:, 1], probabilities, atol=1e-6)
+    margin = treelite.gtil.predict(model, X, pred_margin=True, nthread=1).reshape(-1)
+    np.testing.assert_allclose(
+        converted.predict(X, pred_contribs=True).sum(axis=-1), margin, atol=1e-6
+    )
 
 
 # These aren't typically produced by the main libraries targeted by

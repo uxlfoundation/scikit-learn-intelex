@@ -142,26 +142,41 @@ Notes about computed results
 - The shapes of SHAP contributions and interactions are consistent with the XGBoost results.
   In contrast, the `SHAP Python package <https://shap.readthedocs.io/en/latest/>`_ drops bias terms, resulting
   in SHAP contributions (SHAP interactions) with one fewer column (one fewer column and row) per observation.
-- Predictions for regression objectives are computed in the link scale only (what XGBoost calls "margin" and
-  LightGBM calls "raw").
 - XGBoost estimators with early stopping use the trees through their best boosting round.
   An XGBoost ``Booster`` uses all trees stored in the model.
+- Boosted regression models return predictions in the link scale, called "margin" in XGBoost and "raw" in LightGBM.
+  LightGBM random forests use the averaged response by default. Pass ``raw_score=True`` to
+  :meth:`daal4py.mb.GBTDAALModel.predict` to get the sum before averaging and transforming it, both for direct
+  conversion and conversion through Treelite. Combine it with ``pred_contribs=True`` for SHAP values in that scale
+  on regression and binary classification models.
+- LightGBM one-vs-all classifiers (``multiclassova``) apply a sigmoid independently to each class.
+  Their probabilities can sum to a value other than one. For GBDT and DART, pass ``raw_score=True``
+  to get the per-class sums before the sigmoid, with either direct conversion or Treelite.
+- For CatBoost classifiers, the converted model exposes the original class labels in ``classes_`` in
+  probability column order for the classes represented in the trees.
+  :meth:`daal4py.mb.GBTDAALModel.predict` returns class indices by default.
+  Pass ``return_labels=True`` for the original labels. For binary classifiers, class predictions
+  use CatBoost's stored probability threshold, and ``raw_score=True`` returns the margin.
+  oneDAL stores leaf values in float32, so decisions at margins very close to the threshold can differ.
+- For LightGBM models with ``zero_as_missing=True``, use direct conversion. The Treelite
+  LightGBM importer drops this missing-value policy, so a Treelite model may give different
+  results for near-zero values and NaN.
 
 Limitations
 -----------
 
 - Models with categorical features are not supported.
-- Multi-class classification is only supported when the logic corresponds to multinomial logistic loss
-  instead of one-vs-rest.
+- When a LightGBM feature uses zero as missing, all splits on that feature must use that policy.
+- Boosted multi-class classifiers support a multinomial logistic objective. LightGBM models also
+  support one-vs-all with scalar leaves.
 - Multioutput models are not supported. Multi-class classification models are always converted as 'one tree per
   class', even if the trees have vector-valued leafs.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models
   from loss functions that involve link functions (e.g. can be calculated for 'RMSE', but not for 'Poisson').
 - Objectives that are not for regression nor classification (e.g. ranking) are not supported.
-- Random forests converted to TreeLite can be supported when they are for regression or binary classification,
-  but not when they are for multi-class classification. In the case of binary classification, random forests
-  are converted as regression models since they do not apply a link function to predictions the same way
-  gradient boosting models do.
+- LightGBM random forests support regression, binary classification and multi-class classification. Treelite
+  can also import scikit-learn random forests for regression and binary classification. The converted
+  scikit-learn binary forest exposes the positive class probability through :meth:`daal4py.mb.GBTDAALModel.predict`.
 
 Performance tips
 ----------------
