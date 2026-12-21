@@ -265,3 +265,33 @@ def test_cmake_finds_python_through_findpython():
     assert -1 < findpython < find_pybind11
     assert -1 < find_python < find_pybind11
     assert "if(SKLEARNEX_FREE_THREADING)" not in cmake_text
+
+
+@pytest.mark.parametrize("changed_setting", ["executable", "SOABI"])
+def test_cmake_build_directory_is_specific_to_python(
+    monkeypatch, tmp_path, cmake_calls, changed_setting
+):
+    interpreter = types.SimpleNamespace(
+        executable=str(tmp_path / "python"),
+        prefix=str(tmp_path),
+        base_prefix=str(tmp_path),
+    )
+    config = {"SOABI": "cpython-313-test"}
+    monkeypatch.setattr(build_backend, "sys", interpreter)
+    monkeypatch.setattr(build_backend, "get_config_var", config.get)
+
+    build_backend.custom_build_cmake_clib("host")
+    build_backend.custom_build_cmake_clib("host")
+    if changed_setting == "executable":
+        interpreter.executable = str(tmp_path / "other-python")
+    else:
+        config["SOABI"] = "cpython-313t-test"
+    build_backend.custom_build_cmake_clib("host")
+
+    first, second, third = [
+        next(arg[2:] for arg in configure if arg.startswith("-B"))
+        for configure in cmake_calls[::3]
+    ]
+    assert first == second
+    assert first != third
+    assert cmake_calls[-2][2] == cmake_calls[-1][2] == third

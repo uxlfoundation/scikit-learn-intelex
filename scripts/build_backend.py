@@ -16,6 +16,7 @@
 # limitations under the License.
 # ===============================================================================
 
+import hashlib
 import logging
 import os
 import platform as plt
@@ -181,7 +182,20 @@ def custom_build_cmake_clib(
     logger.info(f"Project directory is: {root_dir}")
 
     builder_directory = jp(root_dir, "scripts")
-    abs_build_temp_path = jp(root_dir, "build", f"backend_{iface}")
+    python_soabi = get_config_var("SOABI") or ""
+    python_free_threaded = get_config_var("Py_GIL_DISABLED") == 1
+    # FindPython can reuse cached Python headers and libraries after the
+    # executable changes. Keep a separate CMake cache per Python configuration.
+    python_configuration = (
+        sys.executable,
+        sys.prefix,
+        sys.base_prefix,
+        python_soabi,
+        get_config_var("EXT_SUFFIX"),
+        python_free_threaded,
+    )
+    python_build_id = hashlib.sha256(repr(python_configuration).encode()).hexdigest()[:16]
+    abs_build_temp_path = jp(root_dir, "build", f"backend_{iface}", python_build_id)
     install_directory = jp(root_dir, "onedal")
     logger.info(f"Builder directory: {builder_directory}")
     logger.info(f"Install directory: {install_directory}")
@@ -276,12 +290,11 @@ def custom_build_cmake_clib(
         # prefix holds no headers or (on Windows) pythonXY.lib.
         "-DPython_ROOT_DIR=" + ";".join(dict.fromkeys([sys.prefix, sys.base_prefix])),
     ]
-    python_free_threaded = get_config_var("Py_GIL_DISABLED") == 1
     cmake_args.append(
         f"-DSKLEARNEX_PYTHON_FREE_THREADED={'ON' if python_free_threaded else 'OFF'}"
     )
     # Clear any cached value when the interpreter does not expose SOABI.
-    cmake_args.append(f"-DEXPECTED_PYTHON_SOABI={get_config_var('SOABI') or ''}")
+    cmake_args.append(f"-DEXPECTED_PYTHON_SOABI={python_soabi}")
 
     if build_distribute:
         cmake_args += [
