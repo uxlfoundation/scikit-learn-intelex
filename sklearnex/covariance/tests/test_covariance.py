@@ -16,17 +16,19 @@
 
 import numpy as np
 import pytest
+from sklearn.covariance import EmpiricalCovariance as _sklearn_EmpiricalCovariance
 
 from daal4py.sklearn._utils import daal_check_version, sklearn_check_version
 from onedal.tests.utils._dataframes_support import (
     _assert_in_namespace,
     _convert_to_dataframe,
+    array_api_frameworks,
     assert_allclose_numpy,
     dpnp_available,
     get_dataframes_and_queues,
 )
 from onedal.tests.utils._device_selection import is_sycl_device_available
-from sklearnex.preview.covariance import EmpiricalCovariance
+from sklearnex.covariance import EmpiricalCovariance
 
 
 @pytest.fixture
@@ -47,7 +49,8 @@ def hyperparameters(request):
 def test_sklearnex_import_covariance(
     hyperparameters, dataframe, queue, macro_block, grain_size, assume_centered
 ):
-    X = np.array([[0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1]])
+    # Duplicating rows keeps the expected statistics and avoids the small-data fallback.
+    X = np.tile([[0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1]], (200, 1))
 
     X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     empcov = EmpiricalCovariance(assume_centered=assume_centered)
@@ -76,7 +79,7 @@ def test_sklearnex_import_covariance(
     assert_allclose_numpy(expected_covariance, result.covariance_)
     assert_allclose_numpy(expected_means, result.location_)
 
-    X = np.array([[1, 2], [3, 6]])
+    X = np.tile([[1, 2], [3, 6]], (600, 1))
 
     X = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
     result = empcov.fit(X)
@@ -91,6 +94,72 @@ def test_sklearnex_import_covariance(
     assert_allclose_numpy(expected_means, result.location_)
 
 
+def _fit_and_check_onedal_run(monkeypatch, dataframe, queue, n_samples, n_features):
+    """Fit EmpiricalCovariance, compare to scikit-learn, report if oneDAL ran.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture used to track calls to ``EmpiricalCovariance._onedal_fit``.
+    dataframe : str
+        Name of the input data framework.
+    queue : dpctl.SyclQueue or None
+        SYCL queue to place the input data on.
+    n_samples : int
+        Number of rows in the input data.
+    n_features : int
+        Number of columns in the input data.
+
+    Returns
+    -------
+    ran_onedal : bool
+        Whether ``fit`` used the oneDAL implementation.
+    """
+    onedal_fit = EmpiricalCovariance._onedal_fit
+    ran_onedal = False
+
+    def tracked_onedal_fit(self, *args, **kwargs):
+        nonlocal ran_onedal
+        ran_onedal = True
+        return onedal_fit(self, *args, **kwargs)
+
+    monkeypatch.setattr(EmpiricalCovariance, "_onedal_fit", tracked_onedal_fit)
+
+    X_np = np.random.default_rng(seed=123).random(size=(n_samples, n_features))
+    X = _convert_to_dataframe(X_np, sycl_queue=queue, target_df=dataframe)
+    est = EmpiricalCovariance().fit(X)
+
+    ref = _sklearn_EmpiricalCovariance().fit(X_np)
+    assert_allclose_numpy(est.covariance_, ref.covariance_)
+    assert_allclose_numpy(est.location_, ref.location_)
+    assert_allclose_numpy(est.get_precision(), ref.get_precision())
+    return ran_onedal
+
+
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues("numpy,pandas"))
+@pytest.mark.parametrize(
+    "n_samples,n_features,uses_onedal",
+    [(1024, 64, False), (100, 10, False), (1025, 10, True), (100, 65, True)],
+)
+def test_small_data_fallback(
+    monkeypatch, dataframe, queue, n_samples, n_features, uses_onedal
+):
+    ran_onedal = _fit_and_check_onedal_run(
+        monkeypatch, dataframe, queue, n_samples, n_features
+    )
+    assert ran_onedal == uses_onedal
+
+
+# Array API inputs stay in oneDAL regardless of size.
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues(",".join(array_api_frameworks))
+)
+@pytest.mark.parametrize("n_samples,n_features", [(1024, 64), (100, 10)])
+def test_small_data_array_api(monkeypatch, dataframe, queue, n_samples, n_features):
+    assert _fit_and_check_onedal_run(monkeypatch, dataframe, queue, n_samples, n_features)
+
+
 @pytest.mark.skipif(
     not daal_check_version((2025, "P", 700)),
     reason="Functionality introduced in a later version",
@@ -101,9 +170,9 @@ def test_non_batched_covariance(hyperparameters, dataframe, queue, assume_center
     if queue and queue.sycl_device.is_gpu:
         pytest.skip("Test for CPU-only functionality")
 
-    from sklearnex.preview.covariance import EmpiricalCovariance
+    from sklearnex.covariance import EmpiricalCovariance
 
-    X = np.random.default_rng(seed=123).random(size=(20, 5))
+    X = np.random.default_rng(seed=123).random(size=(2000, 5))
 
     hyperparameters.cpu_max_cols_batched = np.iinfo(np.int32).max
     res_batched = EmpiricalCovariance(assume_centered=assume_centered).fit(X).covariance_
