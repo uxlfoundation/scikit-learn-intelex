@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from sklearn.metrics.pairwise import rbf_kernel as sklearn_rbf_kernel
+from sklearn.metrics.pairwise import sigmoid_kernel as sklearn_sigmoid_kernel
 
 from onedal.primitives import linear_kernel, poly_kernel, rbf_kernel, sigmoid_kernel
 from onedal.tests.utils._device_selection import (
@@ -157,3 +158,13 @@ def _test_dense_small_sigmoid_kernel(queue, gamma, coef0, dtype):
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_dense_small_sigmoid_kernel(queue, gamma, coef0, dtype):
     _test_dense_small_sigmoid_kernel(queue, gamma, coef0, dtype)
+
+
+@pytest.mark.parametrize("queue", get_queues())
+def test_sigmoid_kernel_matches_sklearn(queue):
+    rng = np.random.RandomState(42)
+    X = np.array(rng.random_sample((10, 4)), dtype=np.float64)
+    gamma, coef0 = 0.5, 0.1
+    result = sigmoid_kernel(X, gamma=gamma, coef0=coef0, queue=queue)
+    expected = sklearn_sigmoid_kernel(X, gamma=gamma, coef0=coef0)
+    assert_allclose(result, expected, atol=1e-12)
