@@ -139,12 +139,22 @@ Package is also offered through other channels such as conda-forge. See all inst
 * [Release Notes](https://github.com/uxlfoundation/scikit-learn-intelex/releases)
 * [Medium Blog Posts](https://uxlfoundation.github.io/scikit-learn-intelex/latest/blogs.html)
 
-* [Agent skill for using `sklearnex`](.agents/skills/sklearnex-use/SKILL.md) for application integration and troubleshooting.
+### Use the sklearnex agent skill
 
-  Codex discovers the skill when working in this checkout. For an application in
-  another repository, install the entire [skill directory](.agents/skills/sklearnex-use)
-  in the agent's skills directory. For example, put it in `.agents/skills/`
-  for Codex or `.claude/skills/` for Claude Code in the application repository.
+Codex discovers [sklearnex-use](.agents/skills/sklearnex-use/SKILL.md) in this
+checkout. To use it in another project, run these commands from the root of
+this checkout, replacing the example path with your application's root directory.
+
+```bash
+app=/path/to/your/application
+mkdir -p "$app/.agents/skills"
+cp -R .agents/skills/sklearnex-use "$app/.agents/skills/"
+```
+
+For Claude Code, replace `$app/.agents` with `$app/.claude` in both commands.
+Keep `SKILL.md` and the `references/` directory together. Start a new session
+in the application and try `$sklearnex-use Check whether my model uses oneDAL`
+in Codex or `/sklearnex-use Check whether my model uses oneDAL` in Claude Code.
 
 ### Extension and oneDAL
 
