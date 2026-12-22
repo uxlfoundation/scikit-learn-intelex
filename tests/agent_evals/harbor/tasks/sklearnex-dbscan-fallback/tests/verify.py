@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import logging
-
 import numpy as np
 import pytest
 from incident import diagnose
@@ -38,8 +36,7 @@ def test_diagnosis(algorithm: str, metric: str, blockers: list[str], caplog) -> 
         n_samples=130, centers=[(-1, 0), (1, 0)], cluster_std=0.24, random_state=23
     )
     X = np.vstack((X, [[0, 5], [5, 1], [-4, -5]]))
-    with caplog.at_level(logging.DEBUG, logger="sklearnex"):
-        result = diagnose(X, algorithm, metric)
+    result = diagnose(X, algorithm, metric)
     expected = DBSCAN(
         eps=0.4, min_samples=4, algorithm=algorithm, metric=metric
     ).fit_predict(X)
