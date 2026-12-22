@@ -31,7 +31,6 @@ cat > run.sh <<'SOLUTION'
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-export PYTHONPATH="/app${PYTHONPATH:+:$PYTHONPATH}"
-exec python -m sklearnex -m cluster_job "$@"
+exec python -m sklearnex /app/cluster_job.py "$@"
 SOLUTION
 chmod +x run.sh

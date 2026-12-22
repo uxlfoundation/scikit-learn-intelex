@@ -28,6 +28,7 @@ def test_same_results_with_actual_acceleration(tmp_path, seed, count):
     points = np.concatenate(
         [rng.normal(loc=center, scale=0.2, size=(20, 2)) for center in centers]
     )
+    (tmp_path / "cluster_job.py").write_text("raise RuntimeError('wrong job')")
     data = tmp_path / "job data.json"
     data.write_text(json.dumps(points.tolist()))
     args = ["--data", data.name, "--seed", str(seed), "--clusters", str(count)]
