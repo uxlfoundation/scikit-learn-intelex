@@ -46,7 +46,6 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 # ==============================================================================
 
-import numbers
 import warnings
 from copy import copy
 
@@ -67,6 +66,7 @@ from onedal.utils.validation import _num_samples
 from ..._device_offload import dispatch
 from ..._utils import PatchingConditionsChain
 from ...base import oneDALEstimator
+from ...cluster._metrics import _METRIC_ALIASES, _onedal_minkowski
 from ...utils._array_api import base_move_estimator_to, enable_array_api
 from ...utils.validation import assert_all_finite, validate_data
 
@@ -107,24 +107,6 @@ def _as_single_linkage_tree(tree):
     result["value"] = tree[:, 2]
     result["cluster_size"] = tree[:, 3]
     return result
-
-
-# scikit-learn's names of the distances oneDAL computes, as oneDAL names them
-_METRIC_ALIASES = {
-    "euclidean": "euclidean",
-    "l2": "euclidean",
-    "manhattan": "manhattan",
-    "l1": "manhattan",
-    "cityblock": "manhattan",
-    "chebyshev": "chebyshev",
-    "infinity": "chebyshev",
-    "minkowski": "minkowski",
-    "p": "minkowski",
-    "cosine": "cosine",
-}
-
-# the degrees for which the Minkowski distance is one of the dedicated metrics
-_MINKOWSKI_DEGREES = {1: "manhattan", 2: "euclidean", np.inf: "chebyshev"}
 
 
 def _onedal_metric(metric, metric_params, algorithm):
@@ -168,12 +150,7 @@ def _onedal_metric(metric, metric_params, algorithm):
         return "euclidean", 2.0
     if metric_params.keys() != {"p"}:
         return None
-    p = metric_params["p"]
-    if not isinstance(p, numbers.Real) or not p >= 1:
-        return None
-    if p in _MINKOWSKI_DEGREES:
-        return _MINKOWSKI_DEGREES[p], 2.0
-    return "minkowski", float(p)
+    return _onedal_minkowski(metric_params["p"])
 
 
 def _non_finite_rows(X, xp):
