@@ -772,6 +772,7 @@ def test_invalid_patch_name_help(name: str, suggestion: str | None) -> None:
         assert f"Did you mean {suggestion}?" in str(err.value)
 
 
+@pytest.mark.allow_sklearn_fallback
 def test_fallback_log_first_reason(caplog: pytest.LogCaptureFixture) -> None:
     """Show the first blocker at INFO and keep all blockers at DEBUG.
 
