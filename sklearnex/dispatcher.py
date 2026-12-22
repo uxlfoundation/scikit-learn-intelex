@@ -477,7 +477,7 @@ def patch_sklearn(
     Parameters
     ----------
     name : str, list of str, or None
-        One fully qualified name (for example,
+        The module path and estimator name (for example,
         ``"sklearn.linear_model.LogisticRegression"``) or a list of those names.
 
         If ``None``, will patch all the supported estimators.
