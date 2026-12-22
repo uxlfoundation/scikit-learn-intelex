@@ -28,10 +28,13 @@ def test_paired_dense_and_csr_predictions(caplog) -> None:
     X, y = make_classification(n_samples=160, n_features=8, random_state=814)
     model = train(X[:120], y[:120])
     assert is_patched_instance(model)
-    for features, backend, message in (
-        (X[120:], "onedal", "running accelerated version on CPU"),
-        (csr_matrix(X[120:]), "scikit-learn", "fallback to original Scikit-learn"),
+    fallback = "fallback to original Scikit-learn"
+    for features, warm_start, backend, message in (
+        (X[120:], False, "onedal", "running accelerated version on CPU"),
+        (csr_matrix(X[120:]), False, "scikit-learn", fallback),
+        (X[120:], True, "scikit-learn", fallback),
     ):
+        model.set_params(warm_start=warm_start)
         caplog.clear()
         with caplog.at_level(logging.INFO, logger="sklearnex"):
             result = evaluate(model, features)
