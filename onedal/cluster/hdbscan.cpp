@@ -14,6 +14,7 @@
 * limitations under the License.
 *******************************************************************************/
 
+#include "onedal/cluster/distance_metric.hpp"
 #include "onedal/common.hpp"
 #include "onedal/version.hpp"
 
@@ -84,24 +85,6 @@ static auto get_onedal_result_options(const py::dict& params) {
     return onedal_options;
 }
 
-static hdbscan::distance_metric get_onedal_metric(const py::dict& params) {
-    using namespace dal::hdbscan;
-
-    const auto metric = params["metric"].cast<std::string>();
-
-    if (metric == "euclidean")
-        return distance_metric::euclidean;
-    if (metric == "manhattan")
-        return distance_metric::manhattan;
-    if (metric == "minkowski")
-        return distance_metric::minkowski;
-    if (metric == "chebyshev")
-        return distance_metric::chebyshev;
-    if (metric == "cosine")
-        return distance_metric::cosine;
-    ONEDAL_PARAM_DISPATCH_THROW_INVALID_VALUE(metric);
-}
-
 static hdbscan::cluster_selection_method get_onedal_cluster_selection(const py::dict& params) {
     using namespace dal::hdbscan;
 
@@ -139,7 +122,7 @@ struct params2desc {
         const auto min_samples = params["min_samples"].cast<std::int64_t>();
         auto desc = descriptor<Float, Method, Task>(min_cluster_size, min_samples);
         desc.set_result_options(get_onedal_result_options(params));
-        desc.set_metric(get_onedal_metric(params));
+        desc.set_metric(get_onedal_metric<distance_metric>(params));
         desc.set_cluster_selection(get_onedal_cluster_selection(params));
         desc.set_store_centers(get_onedal_store_centers(params));
         desc.set_alpha(params["alpha"].cast<double>());
