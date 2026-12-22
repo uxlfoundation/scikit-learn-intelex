@@ -417,14 +417,6 @@ def get_patch_map() -> PatchMap:
 
 
 def get_patch_names() -> list[str]:
-    """List the names accepted by selective patching.
-
-    Returns
-    -------
-    names : list of str
-        Fully qualified names for the current environment, for example
-        ``"sklearn.linear_model.LogisticRegression"``.
-    """
     return list(get_patch_map().keys())
 
 
@@ -485,7 +477,7 @@ def patch_sklearn(
     Parameters
     ----------
     name : str, list of str, or None
-        One fully qualified name from `get_patch_names` (for example,
+        One fully qualified name (for example,
         ``"sklearn.linear_model.LogisticRegression"``) or a list of those names.
 
         If ``None``, will patch all the supported estimators.
@@ -520,7 +512,6 @@ def patch_sklearn(
 
     See Also
     --------
-    get_patch_names : List names available for selective patching.
     is_patched_instance: To verify that an instance of an estimator is patched.
     unpatch_sklearn: To undo the patching.
 

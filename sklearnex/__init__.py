@@ -18,8 +18,7 @@
 """Accelerate supported scikit-learn operations with oneDAL.
 
 Call ``patch_sklearn()`` before importing estimators from scikit-learn,
-or import an estimator directly from its ``sklearnex`` submodule. Use
-``get_patch_names()`` for the names accepted by selective patching.
+or import an estimator directly from its ``sklearnex`` submodule.
 """
 
 import os
