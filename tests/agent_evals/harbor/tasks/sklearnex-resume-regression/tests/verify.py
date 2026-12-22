@@ -30,7 +30,7 @@ def test_restart_preserves_accumulated_statistics(tmp_path, seed):
     xs, ys = [], []
     coefs = rng.normal(size=(4, 2))
     checkpoint = tmp_path / "checkpoint.joblib"
-    for i, count in enumerate((21, 33, 17)):
+    for i, count in enumerate((21, 2048, 17)):
         features = rng.normal(loc=2 * i, size=(count, 4))
         targets = features @ coefs + 2.0 * i + rng.normal(scale=0.2, size=(count, 2))
         xs.append(features)
@@ -54,6 +54,11 @@ def test_restart_preserves_accumulated_statistics(tmp_path, seed):
         restored = joblib.load(checkpoint)
         assert isinstance(restored, IncrementalLinearRegression)
         assert restored.n_samples_seen_ == sum(len(batch) for batch in xs)
+        if i == 0:
+            initial_size = checkpoint.stat().st_size
+        else:
+            # Fixed-width statistics should stay small even after the large batch.
+            assert checkpoint.stat().st_size < 2 * initial_size
     holdout = rng.normal(size=(12, 4))
     expected = LinearRegression().fit(np.vstack(xs), np.vstack(ys)).predict(holdout)
     np.testing.assert_allclose(
