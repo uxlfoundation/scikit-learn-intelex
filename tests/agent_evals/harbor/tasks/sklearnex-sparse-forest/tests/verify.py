@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import logging
-
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import csr_matrix
@@ -36,10 +34,9 @@ def test_paired_dense_and_csr_predictions(caplog) -> None:
     ):
         model.set_params(warm_start=warm_start)
         caplog.clear()
-        with caplog.at_level(logging.INFO, logger="sklearnex"):
-            result = evaluate(model, features)
-            observed = caplog.messages.copy()
-            expected = model.predict(features)
+        result = evaluate(model, features)
+        observed = caplog.messages.copy()
+        expected = model.predict(features)
         assert isinstance(result["predictions"], np.ndarray)
         assert result["backend"] == backend
         assert any(
