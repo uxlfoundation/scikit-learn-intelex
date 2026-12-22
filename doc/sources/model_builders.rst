@@ -145,19 +145,11 @@ Notes about computed results
 - XGBoost estimators with early stopping use the trees through their best boosting round.
   An XGBoost ``Booster`` uses all trees stored in the model.
 - Boosted regression models return predictions in the link scale, called "margin" in XGBoost and "raw" in LightGBM.
-  LightGBM random forests use the averaged response by default. Pass ``raw_score=True`` to
-  :meth:`daal4py.mb.GBTDAALModel.predict` to get the sum before averaging and transforming it, both for direct
-  conversion and conversion through Treelite. Combine it with ``pred_contribs=True`` for SHAP values in that scale
-  on regression and binary classification models.
-- LightGBM one-vs-all classifiers (``multiclassova``) apply a sigmoid independently to each class.
-  Their probabilities can sum to a value other than one. For GBDT and DART, pass ``raw_score=True``
-  to get the per-class sums before the sigmoid, with either direct conversion or Treelite.
+  LightGBM random forests average tree responses before applying the objective's response transform.
 - For CatBoost classifiers, the converted model exposes the original class labels in ``classes_`` in
   probability column order for the classes represented in the trees.
   :meth:`daal4py.mb.GBTDAALModel.predict` returns class indices by default.
-  Pass ``return_labels=True`` for the original labels. For binary classifiers, class predictions
-  use CatBoost's stored probability threshold, and ``raw_score=True`` returns the margin.
-  oneDAL stores leaf values in float32, so decisions at margins very close to the threshold can differ.
+  Pass ``return_labels=True`` for the original labels.
 - For LightGBM models with ``zero_as_missing=True``, use direct conversion. The Treelite
   LightGBM importer drops this missing-value policy, so a Treelite model may give different
   results for near-zero values and NaN.
@@ -167,8 +159,8 @@ Limitations
 
 - Models with categorical features are not supported.
 - When a LightGBM feature uses zero as missing, all splits on that feature must use that policy.
-- Boosted multi-class classifiers support a multinomial logistic objective. LightGBM models also
-  support one-vs-all with scalar leaves.
+- Boosted multi-class classifiers support a multinomial logistic objective.
+- Binary CatBoost classifiers require a zero model bias and the default classification threshold of 0.5.
 - Multioutput models are not supported. Multi-class classification models are always converted as 'one tree per
   class', even if the trees have vector-valued leafs.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models

@@ -42,7 +42,7 @@ class ScalarTreeEnsemble:
     @property
     def is_classifier(self) -> bool:
         """Whether the response contains class probabilities."""
-        return self.postprocessor in ("sigmoid", "softmax", "multiclass_ova")
+        return self.postprocessor in ("sigmoid", "softmax")
 
 
 class CatBoostNode:
@@ -694,6 +694,8 @@ def get_gbt_model_from_lightgbm(
 
     is_regression = False
     objective_fun, *objective_params = booster["objective"].split()
+    if objective_fun == "multiclassova":
+        raise TypeError("One-vs-all classification is not supported.")
     leaf_scale = 1.0
     sigmoid_alpha = next(
         (
@@ -705,14 +707,13 @@ def get_gbt_model_from_lightgbm(
     )
     trees, zero_features = TreeList.from_lightgbm_booster_dump(booster)
     average_output = booster["average_output"]
-    if average_output or objective_fun == "multiclassova":
+    if average_output:
         postprocessor = {
             "binary": "sigmoid",
             "cross_entropy": "sigmoid",
             "cross_entropy_lambda": "logarithm_one_plus_exp",
             "gamma": "exponential",
             "multiclass": "softmax",
-            "multiclassova": "multiclass_ova",
             "poisson": "exponential",
             "tweedie": "exponential",
         }.get(
@@ -875,13 +876,18 @@ def get_gbt_model_from_catboost(booster: Any, dump: dict[str, Any]) -> tuple[Any
         else:
             raise TypeError("Multi-output models are not supported.")
 
-    binary = model.n_classes == 2
     scale, cb_bias = booster.get_scale_and_bias()
-    if binary:
-        # Keep the raw tree sum so the caller can apply CatBoost's scale and bias.
-        scale, cb_bias = 1.0, 0.0
+    if model.n_classes == 2:
+        if float(dump["model_info"].get("binclass_probability_threshold", 0.5)) != 0.5:
+            raise TypeError(
+                "Custom CatBoost binary probability thresholds are not supported."
+            )
+        if cb_bias != 0:
+            raise TypeError(
+                "Nonzero model bias is not supported for binary CatBoost classifiers."
+            )
 
-    if model.is_classification and not binary:
+    if model.is_classification:
         mb = gbt_clf_model_builder(
             n_features=model.n_features,
             n_iterations=model.n_iterations,
@@ -1001,7 +1007,8 @@ def get_gbt_model_from_catboost(booster: Any, dump: dict[str, Any]) -> tuple[Any
                 if count == model.n_iterations:
                     class_label += 1
                     count = 0
-
+            elif model.is_classification:
+                tree_id.append(mb.create_tree(n_nodes, 0))
             else:
                 tree_id.append(mb.create_tree(n_nodes))
 
@@ -1238,11 +1245,11 @@ def get_gbt_model_from_treelite(
     scalar_postprocessors = {
         "kRegressor": ("identity", "exponential", "signed_square"),
         "kBinaryClf": ("sigmoid", "logarithm_one_plus_exp"),
-        "kMultiClf": ("softmax", "multiclass_ova"),
+        "kMultiClf": ("softmax",),
     }
     average_output = model_json["average_tree_output"]
     if (
-        (average_output or postprocessor == "multiclass_ova")
+        average_output
         and model_json["leaf_vector_shape"] == [1, 1]
         and postprocessor in scalar_postprocessors.get(task_type, ())
     ):
@@ -1268,9 +1275,7 @@ def get_gbt_model_from_treelite(
         )
 
     if postprocessor == "multiclass_ova":
-        raise TypeError(
-            "One-vs-all classification requires scalar leaves for each class."
-        )
+        raise TypeError("One-vs-all classification is not supported.")
 
     # Note: the daal4py module always adds up the scores, but some models
     # might average them instead. In such case, this turns the trees into

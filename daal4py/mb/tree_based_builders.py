@@ -16,7 +16,6 @@
 
 # daal4py Model builders API
 
-import math
 import warnings
 from typing import Literal, Optional
 
@@ -76,8 +75,6 @@ class GBTDAALBaseModel:
 
     @property
     def _is_regression(self):
-        if hasattr(self, "_catboost_binary_params"):
-            return False
         model = getattr(self, "daal_model_", None)
         if isinstance(model, ScalarTreeEnsemble):
             return not model.is_classifier
@@ -145,16 +142,6 @@ class GBTDAALBaseModel:
                 self.classes_ = self.classes_[
                     model_info["class_params"]["class_to_label"]
                 ]
-        if self.n_classes_ == 2:
-            scale, (bias,) = catboost_params["scale_and_bias"]
-            probability = float(model_info.get("binclass_probability_threshold", 0.5))
-            if probability == 0:
-                threshold = -math.inf
-            elif probability == 1:
-                threshold = math.inf
-            else:
-                threshold = -math.log(1.0 / probability - 1.0)
-            self._catboost_binary_params = (scale, bias, threshold)
 
     def _convert_model_from_treelite(self, tl_model):
         (
@@ -217,11 +204,6 @@ class GBTDAALBaseModel:
     def _predict_classification(
         self, X, fptype, resultsToEvaluate, pred_contribs=False, pred_interactions=False
     ):
-        if hasattr(self, "_catboost_binary_params"):
-            return self._predict_catboost_binary(
-                X, resultsToEvaluate, pred_contribs, pred_interactions
-            )
-
         if X.shape[1] != self.n_features_in_:
             raise ValueError("Shape of input is different from what was seen in `fit`")
 
@@ -361,70 +343,6 @@ class GBTDAALBaseModel:
         else:
             return predict_result.prediction.ravel()
 
-    def _predict_catboost_binary(
-        self,
-        X: np.ndarray,
-        result_type: str,
-        pred_contribs: bool,
-        pred_interactions: bool,
-    ) -> np.ndarray:
-        """Compute binary CatBoost predictions from the adjusted margin.
-
-        Parameters
-        ----------
-        X : array-like
-            Input features.
-        result_type : str
-            Whether to compute class labels or probabilities.
-        pred_contribs : bool
-            Compute SHAP contributions.
-        pred_interactions : bool
-            Compute SHAP interactions.
-
-        Returns
-        -------
-        ndarray
-            Predicted class indices, probabilities, or SHAP values.
-        """
-        margin = self._predict_catboost_binary_margin(X, pred_contribs, pred_interactions)
-        if pred_contribs or pred_interactions:
-            return margin
-        if result_type == "computeClassLabels":
-            _, _, threshold = self._catboost_binary_params
-            return (margin > threshold).astype(np.int64)
-        return np.column_stack((expit(-margin), expit(margin)))
-
-    def _predict_catboost_binary_margin(
-        self, X: np.ndarray, pred_contribs: bool = False, pred_interactions: bool = False
-    ) -> np.ndarray:
-        """Apply CatBoost's scale and intercept to the tree sum.
-
-        Parameters
-        ----------
-        X : array-like
-            Input features.
-        pred_contribs : bool, default=False
-            Compute SHAP contributions.
-        pred_interactions : bool, default=False
-            Compute SHAP interactions.
-
-        Returns
-        -------
-        ndarray
-            Raw margins or SHAP values in the margin scale.
-        """
-        scale, bias, _ = self._catboost_binary_params
-        values = self._predict_regression(X, "double", pred_contribs, pred_interactions)
-        if scale != 1 or bias:
-            values = values * scale
-            if pred_contribs:
-                values[:, -1] += bias
-            elif pred_interactions:
-                values[:, -1, -1] += bias
-            else:
-                values += bias
-        return values
-
 
 class GBTDAALModel(GBTDAALBaseModel):
     """
@@ -509,7 +427,6 @@ class GBTDAALModel(GBTDAALBaseModel):
         self,
         X: np.ndarray,
         fptype: str,
-        raw_score: bool = False,
         pred_contribs: bool = False,
         pred_interactions: bool = False,
     ) -> np.ndarray:
@@ -521,8 +438,6 @@ class GBTDAALModel(GBTDAALBaseModel):
             Input features.
         fptype : str
             Precision for the oneDAL predictors.
-        raw_score : bool, default=False
-            Return the sum of tree responses before the response transform.
         pred_contribs : bool, default=False
             Compute SHAP contributions.
         pred_interactions : bool, default=False
@@ -531,10 +446,10 @@ class GBTDAALModel(GBTDAALBaseModel):
         Returns
         -------
         ndarray
-            Responses, raw scores or SHAP values.
+            Responses or SHAP values.
         """
         ensemble = self.daal_model_
-        apply_average = ensemble.average_output and not raw_score
+        apply_average = ensemble.average_output
         outputs = [
             self._predict_regression(
                 X, fptype, pred_contribs, pred_interactions, model=model
@@ -567,9 +482,6 @@ class GBTDAALModel(GBTDAALBaseModel):
             if any(ensemble.base_scores):
                 margin = margin + np.asarray(ensemble.base_scores, dtype=margin.dtype)
 
-        if raw_score:
-            return margin
-
         postprocessor = ensemble.postprocessor
         if postprocessor == "sigmoid":
             positive = expit(ensemble.sigmoid_alpha * margin)
@@ -580,8 +492,6 @@ class GBTDAALModel(GBTDAALBaseModel):
             return np.copysign(np.square(margin), margin)
         if postprocessor == "softmax":
             return softmax(margin, axis=1)
-        if postprocessor == "multiclass_ova":
-            return expit(ensemble.sigmoid_alpha * margin)
         if postprocessor == "logarithm_one_plus_exp":
             return np.logaddexp(0, margin)
         return margin
@@ -592,7 +502,6 @@ class GBTDAALModel(GBTDAALBaseModel):
         pred_contribs: bool = False,
         pred_interactions: bool = False,
         *,
-        raw_score: bool = False,
         return_labels: bool = False,
     ) -> np.ndarray:
         """
@@ -601,8 +510,7 @@ class GBTDAALModel(GBTDAALBaseModel):
         Computes the predicted values of the response variable for new data given the features / covariates
         for each row.
 
-        Classification models return class indices by default. Binary CatBoost
-        classifiers use their stored decision threshold. Regression models
+        Classification models return class indices by default. Regression models
         return values in the link scale (what XGBoost calls 'margin' and LightGBM
         calls 'raw'). An averaged ensemble such as a LightGBM random forest
         returns its response after averaging and applying its response transform.
@@ -611,16 +519,12 @@ class GBTDAALModel(GBTDAALBaseModel):
         :param bool pred_contribs: Whether to predict feature contributions. Result should have shape ``[num_samples, num_features+1]``, with the last column corresponding to the intercept. See :obj:`xgboost.Booster.predict` for more details about this type of computation.
         :param bool pred_interactions: Whether to predict feature interactions. Result should have shape ``[num_samples, num_features+1, num_features+1]``, with the last position across the last two dimensions corresponding to the intercept. See :obj:`xgboost.Booster.predict` for more details about this type of computation.
 
-        :param bool raw_score: Return the sum before averaging and the response transform for supported ensembles, or the raw margin for a binary CatBoost classifier. With SHAP, return scores in the same scale. Other regression models already return raw scores.
         :param bool return_labels: Return original class labels for a CatBoost classifier. This option applies to class predictions.
 
         :rtype: np.ndarray
         """
         if return_labels and (
-            not hasattr(self, "classes_")
-            or raw_score
-            or pred_contribs
-            or pred_interactions
+            not hasattr(self, "classes_") or pred_contribs or pred_interactions
         ):
             raise TypeError("return_labels is available for CatBoost class predictions.")
         if pred_contribs or pred_interactions:
@@ -635,26 +539,14 @@ class GBTDAALModel(GBTDAALBaseModel):
         fptype = getFPType(X)
         if getattr(self, "_zero_as_missing_features", ()):
             X = self._prepare_zero_as_missing(X)
-        if raw_score and hasattr(self, "_catboost_binary_params"):
-            return self._predict_catboost_binary_margin(
-                X, pred_contribs, pred_interactions
-            )
-
         if isinstance(getattr(self, "daal_model_", None), ScalarTreeEnsemble):
             values = self._predict_scalar_ensemble(
-                X, fptype, raw_score, pred_contribs, pred_interactions
+                X, fptype, pred_contribs, pred_interactions
             )
-            if self.is_classifier_ and not (
-                raw_score or pred_contribs or pred_interactions
-            ):
+            if self.is_classifier_ and not (pred_contribs or pred_interactions):
                 return values.argmax(axis=1)
             return values
 
-        if raw_score and self.is_classifier_:
-            raise TypeError(
-                "Raw scores are available for regression, averaged ensembles, "
-                "one-vs-all LightGBM models, and binary CatBoost classifiers."
-            )
         if self._is_regression:
             return self._predict_regression(X, fptype, pred_contribs, pred_interactions)
         indices = self._predict_classification(

@@ -18,7 +18,6 @@ import contextlib
 import gc
 import itertools
 import json
-import math
 import pickle
 import unittest
 import warnings
@@ -1120,7 +1119,7 @@ def test_lgb_zero_as_missing(dtype: type, objective: str, boosting: str) -> None
         actual = converted.predict(test)
     np.testing.assert_allclose(actual, expected, atol=1e-6)
     np.testing.assert_allclose(
-        converted.predict(test, pred_contribs=True, raw_score=True),
+        converted.predict(test, pred_contribs=True),
         model.predict(test, pred_contrib=True),
         atol=1e-5,
     )
@@ -1136,12 +1135,11 @@ def test_lgb_zero_as_missing(dtype: type, objective: str, boosting: str) -> None
         "cross_entropy_lambda",
         "binary",
         "multiclass",
-        "multiclassova",
     ],
 )
 @pytest.mark.parametrize("from_treelite", [False, True])
 def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
-    """Compare raw sums and transformed averages to LightGBM.
+    """Compare transformed averages to LightGBM.
 
     Parameters
     ----------
@@ -1180,10 +1178,6 @@ def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
     converted = d4p.mb.convert_model(
         treelite.frontend.from_lightgbm(model) if from_treelite else model
     )
-    expected_raw = model.predict(X_test, raw_score=True)
-    np.testing.assert_allclose(
-        converted.predict(X_test, raw_score=True), expected_raw, rtol=1e-5, atol=1e-5
-    )
     expected = model.predict(X_test)
     if objective == "binary" or objective.startswith("multiclass"):
         if objective == "binary":
@@ -1197,66 +1191,37 @@ def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
 
     if not objective.startswith("multiclass"):
         expected_shap = model.predict(X_test, pred_contrib=True)
+        if from_treelite:
+            expected_shap = expected_shap / model.current_iteration()
         np.testing.assert_allclose(
-            converted.predict(X_test, pred_contribs=True, raw_score=True),
+            converted.predict(X_test, pred_contribs=True),
             expected_shap,
             atol=1e-5,
         )
 
 
-@pytest.mark.parametrize("boosting", ["gbdt", "dart"])
 @pytest.mark.parametrize("from_treelite", [False, True])
-@pytest.mark.parametrize("num_class", [2, 3])
-def test_lgb_multiclass_ova(boosting: str, from_treelite: bool, num_class: int) -> None:
-    """Compare one-vs-all margins, probabilities and labels to LightGBM.
-
-    Parameters
-    ----------
-    boosting : str
-        LightGBM boosting mode.
-    from_treelite : bool
-        Whether to convert via Treelite.
-    num_class : int
-        Number of one-vs-all outputs.
-    """
-    rng = np.random.default_rng(17)
-    X = rng.normal(size=(300, 4))
-    y = np.digitize(X[:, 0] + 0.5 * X[:, 1], [-1.0, 0.3][: num_class - 1])
-    X[::17, 0] = np.nan
+def test_lgb_multiclass_ova_unsupported(from_treelite: bool) -> None:
+    """Reject OVA models whose predictions require independent sigmoids."""
+    X = np.arange(60).reshape(-1, 1)
+    y = np.repeat([0, 1, 2], 20)
     model = lgb.train(
         {
             "objective": "multiclassova",
-            "num_class": num_class,
-            "sigmoid": 2.5,
-            "boosting": boosting,
-            "drop_rate": 0.8,
-            "skip_drop": 0.0,
+            "num_class": 3,
+            "min_data_in_leaf": 1,
             "num_threads": 1,
             "verbosity": -1,
+            "seed": 123,
+            "deterministic": True,
         },
         lgb.Dataset(X, y),
-        num_boost_round=12,
+        num_boost_round=1,
     )
-    if boosting == "dart":
-        assert model.dump_model()["tree_info"][0]["shrinkage"] < 1.0
-
-    X_test = rng.normal(size=(40, 4))
-    X_test[::3, 0] = np.nan
-    expected = model.predict(X_test)
-    if num_class > 2:
-        assert not np.allclose(expected.sum(axis=1), 1)
-    converted = d4p.mb.convert_model(
-        treelite.frontend.from_lightgbm(model) if from_treelite else model
-    )
-    assert converted.is_classifier_
-    assert not converted.supports_shap_
-    np.testing.assert_allclose(
-        converted.predict(X_test, raw_score=True),
-        model.predict(X_test, raw_score=True),
-        atol=1e-6,
-    )
-    np.testing.assert_allclose(converted.predict_proba(X_test), expected, atol=1e-6)
-    np.testing.assert_array_equal(converted.predict(X_test), expected.argmax(axis=1))
+    if from_treelite:
+        model = treelite.frontend.from_lightgbm(model)
+    with pytest.raises(TypeError, match="One-vs-all classification is not supported"):
+        d4p.mb.convert_model(model)
 
 
 def test_lgb_unsupported():
@@ -1596,41 +1561,46 @@ def test_catboost_binary_classification(
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-@pytest.mark.parametrize("probability", [None, 0.0, 0.75, 1.0])
-def test_catboost_binary_probability_threshold(
-    dtype: type, probability: float | None
-) -> None:
-    """Check CatBoost labels at a decision threshold and on either side.
-
-    Parameters
-    ----------
-    dtype : type
-        Precision of the input features.
-    probability : float or None
-        Custom probability threshold, or None for CatBoost's default.
-    """
+def test_catboost_binary_labels(dtype: type) -> None:
+    """Preserve original labels for binary CatBoost predictions."""
     X = np.arange(32, dtype=dtype).reshape(-1, 1)
     y = np.where(X[:, 0] < 16, "red", "blue")
     booster = cb.CatBoostClassifier(
         iterations=3, depth=2, thread_count=1, allow_writing_files=False, verbose=False
     ).fit(X, y)
-    booster.set_probability_threshold(probability)
-    logit = -math.log(1 / probability - 1) if probability == 0.75 else 0.0
-    for bias in (logit - 1e-12, logit, logit + 1e-12, 1000.0, -1000.0):
-        booster.set_scale_and_bias(0.0, bias)
-        converted = d4p.mb.convert_model(booster)
-        np.testing.assert_array_equal(converted.classes_, booster.classes_)
-        np.testing.assert_array_equal(
-            converted.predict(X, return_labels=True), booster.predict(X)
-        )
-        np.testing.assert_array_equal(
-            converted.classes_[converted.predict(X)], booster.predict(X)
-        )
-        np.testing.assert_allclose(
-            converted.predict(X, raw_score=True),
-            booster.predict(X, prediction_type="RawFormulaVal"),
-        )
-        np.testing.assert_allclose(converted.predict_proba(X), booster.predict_proba(X))
+    converted = d4p.mb.convert_model(booster)
+    np.testing.assert_array_equal(converted.classes_, booster.classes_)
+    np.testing.assert_array_equal(
+        converted.predict(X, return_labels=True), booster.predict(X)
+    )
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize(
+    "custom_threshold, message",
+    [
+        (False, "Nonzero model bias"),
+        (True, "Custom CatBoost binary probability thresholds"),
+    ],
+)
+def test_catboost_binary_response_options_require_backend_support(
+    custom_threshold: bool, message: str
+) -> None:
+    """Report CatBoost prediction options this backend cannot preserve."""
+    X = np.arange(40, dtype=np.float64).reshape(-1, 1)
+    y = np.where(X[:, 0] < 39, "red", "blue")
+    booster = cb.CatBoostClassifier(
+        boost_from_average=not custom_threshold,
+        iterations=4,
+        depth=2,
+        thread_count=1,
+        allow_writing_files=False,
+        verbose=False,
+    ).fit(X, y)
+    if custom_threshold:
+        booster.set_probability_threshold(0.75)
+    with pytest.raises(TypeError, match=message):
+        d4p.mb.convert_model(booster)
 
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
