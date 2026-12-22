@@ -31,7 +31,6 @@ from sklearnex import is_patched_instance
 def test_selective_patch_and_pipeline(caplog: pytest.LogCaptureFixture) -> None:
     """Run the user entry point and check its effect on both workloads."""
     from runner import train
-    from sklearn.decomposition import PCA
 
     X, y = make_classification(
         n_samples=420, n_features=10, n_informative=5, class_sep=1.6, random_state=517
@@ -40,6 +39,8 @@ def test_selective_patch_and_pipeline(caplog: pytest.LogCaptureFixture) -> None:
     X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=42, stratify=y)
     with caplog.at_level(logging.INFO, logger="sklearnex"):
         model = train(X_train, y_train)
+    from sklearn.decomposition import PCA
+
     assert PCA is OriginalPCA
     assert not is_patched_instance(PCA())
     assert isinstance(model, Pipeline)
