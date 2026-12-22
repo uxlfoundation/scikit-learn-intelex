@@ -142,8 +142,8 @@ Notes about computed results
 - The shapes of SHAP contributions and interactions are consistent with the XGBoost results.
   In contrast, the `SHAP Python package <https://shap.readthedocs.io/en/latest/>`_ drops bias terms, resulting
   in SHAP contributions (SHAP interactions) with one fewer column (one fewer column and row) per observation.
-- XGBoost estimators with early stopping use the trees through their best boosting round.
-  An XGBoost ``Booster`` uses all trees stored in the model.
+- For XGBoost estimators and ``Booster`` objects with early stopping, conversion includes trees through
+  the best boosting round, matching XGBoost's scikit-learn API. Without a best round, conversion includes all trees.
 - Boosted regression models return predictions in the link scale, called "margin" in XGBoost and "raw" in LightGBM.
   LightGBM random forests average tree responses before applying the objective's response transform.
 - For CatBoost classifiers, the converted model exposes the original class labels in ``classes_`` in

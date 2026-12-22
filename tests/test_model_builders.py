@@ -543,17 +543,21 @@ def test_xgb_early_stop(from_treelite: bool) -> None:
     best = estimator.predict_proba(X_test)
     assert not np.allclose(full, best)
     if from_treelite:
+        # Treelite imports every tree in the supplied booster.
         full_model = treelite.frontend.from_xgboost(booster)
-        best_model = treelite.frontend.from_xgboost(booster[: booster.best_iteration + 1])
+        np.testing.assert_allclose(
+            d4p.mb.convert_model(full_model).predict_proba(X_test),
+            full,
+            atol=1e-5,
+            rtol=1e-5,
+        )
+        models = [treelite.frontend.from_xgboost(booster[: booster.best_iteration + 1])]
     else:
-        full_model = booster
-        best_model = estimator
-    np.testing.assert_allclose(
-        d4p.mb.convert_model(full_model).predict_proba(X_test), full, atol=1e-5, rtol=1e-5
-    )
-    np.testing.assert_allclose(
-        d4p.mb.convert_model(best_model).predict_proba(X_test), best, atol=1e-5, rtol=1e-5
-    )
+        models = [booster, estimator]
+    for model in models:
+        np.testing.assert_allclose(
+            d4p.mb.convert_model(model).predict_proba(X_test), best, atol=1e-5, rtol=1e-5
+        )
 
 
 @pytest.mark.parametrize("booster", ["dart", "gbtree"])

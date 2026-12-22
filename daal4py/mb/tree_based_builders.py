@@ -123,7 +123,9 @@ class GBTDAALBaseModel:
         else:
             self.supports_shap_ = self.n_classes_ < 3
 
-    def _convert_model_from_xgboost(self, booster, end_round=None):
+    def _convert_model_from_xgboost(self, booster):
+        best_iteration = getattr(booster, "best_iteration", None)
+        end_round = None if best_iteration is None else best_iteration + 1
         learner = get_xgboost_model(booster)
         self.daal_model_ = get_gbt_model_from_xgboost(learner, end_round)
         self._get_params_from_xgboost(learner)
@@ -167,11 +169,7 @@ class GBTDAALBaseModel:
             "XGBClassifier",
             "XGBRegressor",
         ):
-            booster = model.get_booster()
-            # Estimators use the best round by default. Booster uses all rounds.
-            best_iteration = getattr(booster, "best_iteration", None)
-            end_round = None if best_iteration is None else best_iteration + 1
-            self._convert_model_from_xgboost(booster, end_round)
+            self._convert_model_from_xgboost(model.get_booster())
         # Build GBTDAALClassifier from CatBoost
         elif (submodule_name, class_name) == ("catboost.core", "CatBoostClassifier"):
             self._convert_model_from_catboost(model)
@@ -367,8 +365,8 @@ class GBTDAALModel(GBTDAALBaseModel):
     - Are not multi-output models. Note that multi-class classification **is** supported.
     - Multi-class random forests are supported for LightGBM and XGBoost tree boosters.
 
-    XGBoost estimators with early stopping use the trees through their best
-    boosting round. An XGBoost Booster uses all trees stored in the model.
+    XGBoost estimators and Boosters with early stopping are converted
+    through their best boosting round, matching the scikit-learn API.
 
     Note that while models from packages such as scikit-learn are not supported directly,
     they can still be converted to this class by first converting them to TreeLite and
