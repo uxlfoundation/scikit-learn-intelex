@@ -25,6 +25,8 @@ Use the APIs available in the application's interpreter. The distribution is
 `scikit-learn-intelex` and the import is `sklearnex`. For version or import
 issues, check `python -m pip show scikit-learn scikit-learn-intelex` and consult
 the [installation guide](https://uxlfoundation.github.io/scikit-learn-intelex/latest/installation.html).
+For linked documentation, prefer the Markdown version when the page advertises
+an alternate link with type `text/markdown`. Otherwise use the linked HTML.
 
 - **Integrate or scope acceleration.** Use direct imports when you own the
   estimator construction. For existing sklearn imports, find the exact patch
