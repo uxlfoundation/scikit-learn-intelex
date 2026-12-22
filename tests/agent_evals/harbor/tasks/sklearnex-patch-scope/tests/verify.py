@@ -29,12 +29,13 @@ def test_notebook_can_reuse_a_stock_kernel(fail_inner):
         import sklearn.neighbors
         import sklearn.utils.parallel
         from sklearnex import is_patched_instance
-        from notebook import accelerated_neighbors
 
         stock_cls = sklearn.neighbors.KNeighborsClassifier
         stock_reg = sklearn.neighbors.KNeighborsRegressor
         stock_config = sklearn.config_context
         stock_joblib_config = sklearn.utils.parallel.get_config
+
+        from notebook import accelerated_neighbors
 
         def check_accelerated():
             estimator = sklearn.neighbors.KNeighborsClassifier(n_neighbors=1)
