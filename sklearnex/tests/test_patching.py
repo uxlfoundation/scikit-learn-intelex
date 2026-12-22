@@ -45,7 +45,6 @@ from onedal.tests.utils._dataframes_support import (
     get_dataframes_and_queues,
 )
 from sklearnex import config_context, is_patched_instance
-from sklearnex._utils import PatchingConditionsChain
 from sklearnex.dispatcher import do_patch, get_patch_map
 from sklearnex.metrics import pairwise_distances, roc_auc_score
 from sklearnex.tests.utils import (
@@ -770,31 +769,6 @@ def test_invalid_patch_name_help(name: str, suggestion: str | None) -> None:
         assert "Did you mean" not in str(err.value)
     else:
         assert f"Did you mean {suggestion}?" in str(err.value)
-
-
-@pytest.mark.allow_sklearn_fallback
-def test_fallback_log_first_reason(caplog: pytest.LogCaptureFixture) -> None:
-    """Show the first blocker at INFO and keep all blockers at DEBUG.
-
-    Parameters
-    ----------
-    caplog : pytest.LogCaptureFixture
-        Records emitted log messages.
-    """
-    status = PatchingConditionsChain("example.fit")
-    status.and_conditions([(False, "first blocker"), (False, "second blocker")])
-    with caplog.at_level(logging.DEBUG, logger="sklearnex"):
-        status.write_log()
-
-    info = [
-        record.getMessage() for record in caplog.records if record.levelno == logging.INFO
-    ]
-    assert len(info) == 1
-    assert "First failed check: first blocker" in info[0]
-    assert "SKLEARNEX_VERBOSE=DEBUG" in info[0]
-    assert "second blocker" not in info[0]
-    assert "example.fit: patching failed with cause - first blocker" in caplog.messages
-    assert "example.fit: patching failed with cause - second blocker" in caplog.messages
 
 
 def test_patch_map_match():

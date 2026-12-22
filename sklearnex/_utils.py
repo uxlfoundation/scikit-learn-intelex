@@ -49,16 +49,9 @@ class PatchingConditionsChain(daal4py_PatchingConditionsChain):
                 self.logger.debug(
                     f"{self.scope_name}: patching failed with cause - {message}"
                 )
-            fallback = get_patch_message(
-                "sklearn", transferred_to_host=transferred_to_host
+            self.logger.info(
+                f"{self.scope_name}: {get_patch_message('sklearn', transferred_to_host=transferred_to_host)}"
             )
-            if self.messages:
-                fallback = (
-                    f"{fallback.rstrip('.')}. First failed check: {self.messages[0]}"
-                )
-                if len(self.messages) > 1:
-                    fallback += " Set SKLEARNEX_VERBOSE=DEBUG to see all failed checks."
-            self.logger.info("%s: %s", self.scope_name, fallback)
 
 
 def set_sklearn_ex_verbose():
