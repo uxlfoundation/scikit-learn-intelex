@@ -32,6 +32,7 @@ class PolicyTelemetry:
         self.score = score
 
     def __call__(self, estimator, X: NDArray, y: NDArray) -> float:
+        assert get_config()["allow_fallback_to_host"] is True
         self.score(estimator, X, y)
         time.sleep(0.05)
         return float(os.getpid())
