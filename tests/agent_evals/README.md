@@ -41,17 +41,17 @@ reference solution is used by the oracle harness.
 
 ## Run with Dokimi
 
-From an installed Dokimi checkout, set `TASKS` to the absolute path of
+From an installed Dokimi 0.3.0 checkout, set `TASKS` to the absolute path of
 `tests/agent_evals/harbor/tasks` in this checkout. Docker and an x86-64 Linux
 environment are required. The images install a pinned CPU package stack at
 build time. The applications and verifiers run without network access.
 
 ```sh
-python cli.py tasks list --tasks-root "$TASKS"
+python cli.py eval tasks list --tasks-root "$TASKS"
 
 python cli.py tasks run --tasks-root "$TASKS" --all \
-    --harnesses docker-oracle \
-    --output-dir results/sklearnex-oracle
+    --harness docker-oracle \
+    --out-dir results/sklearnex-oracle
 ```
 
 The oracle applies `solution/solve.sh` to each task and runs the same verifier
@@ -60,11 +60,11 @@ probe and then measure the agent with a configured model provider:
 
 ```sh
 python cli.py tasks run --tasks-root "$TASKS" --all \
-    --harnesses docker-probe --output-dir results/sklearnex-probe
+    --harness docker-probe --out-dir results/sklearnex-probe
 
 python cli.py tasks run --tasks-root "$TASKS" --all \
-    --harnesses docker-claude --model "$MODEL" --repeats 3 \
-    --output-dir results/sklearnex-agent
+    --harness docker-claude --model "$MODEL" --reps 3 \
+    --out-dir results/sklearnex-agent
 ```
 
 Set `MODEL` to a model available through your Claude Code provider. The
@@ -80,7 +80,7 @@ Preserve task IDs, instructions, starter files, verifiers, dependencies,
 hardware, model, and budgets. Run the oracles on all candidates. Run arms
 sequentially when task IDs share Docker image tags. To evaluate an installed
 Claude Code skill on the same package, use
-`--harnesses "docker-claude,docker-claude-skill:$SKILL_DIR"`, where
+`--harness "docker-claude,docker-claude-skill:$SKILL_DIR"`, where
 `SKILL_DIR` contains a `SKILL.md`. The skill harness asks the agent to load
 the skill.
 
