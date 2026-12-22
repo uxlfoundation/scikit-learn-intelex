@@ -22,7 +22,14 @@
   `python -m sklearnex -m package.module ARGS`. In a POSIX launcher, use
   `exec python -m sklearnex "$script" "$@"` to forward arguments and process
   status. Locate the script without changing the working directory if relative
-  paths belong to the caller.
+  paths belong to the caller. If the script imports sibling modules, use
+  its absolute path and prepend its directory to the import path before
+  `exec` in the launcher.
+
+  ```sh
+  export PYTHONPATH="$(dirname "$script")${PYTHONPATH:+:$PYTHONPATH}"
+  exec python -m sklearnex "$script" "$@"
+  ```
 - For a selective in-process patch, pass the fully qualified name returned by
   `get_patch_names()`, for example `sklearn.ensemble.RandomForestClassifier`,
   to `patch_sklearn(name=...)`. Apply it before the module defining the
