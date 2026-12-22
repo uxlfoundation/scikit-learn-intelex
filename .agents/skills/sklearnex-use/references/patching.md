@@ -37,8 +37,12 @@
   estimator instances keep their identity. In a notebook, reimport the class
   after patching and again after unpatching.
 - A selective patch also replaces sklearn configuration helpers.
-  `unpatch_sklearn(name=...)` restores the named estimator only. For a scoped
-  experiment that explicitly starts with stock sklearn, let the outermost scope
+  `unpatch_sklearn(name=...)` restores the named estimator but leaves the
+  configuration helpers patched. It also clears `SKLEARNEX_PREVIEW` if
+  `patch_sklearn(preview=True)` set it. A later `unpatch_sklearn()` can
+  then miss preview patches such as `IncrementalPCA`. Use a separate process
+  if the session already has preview patches.
+- For a scoped experiment starting with stock sklearn, let the outermost scope
   own the patch and call `unpatch_sklearn()` in its `finally` block.
   Preserve pre-existing patches in shared sessions. Direct imports or a
   separate process are useful when the rest of the process must keep its
