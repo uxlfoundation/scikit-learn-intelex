@@ -14,13 +14,29 @@
 # limitations under the License.
 # ===============================================================================
 
+import operator
+
 import numpy as np
 import pytest
 from sklearn.cluster import DBSCAN as DBSCAN_SKLEARN
 from sklearn.cluster.tests.common import generate_clustered_data
 
 from onedal.cluster import DBSCAN as ONEDAL_DBSCAN
+from onedal.common.hyperparameters import HyperParameters
 from onedal.tests.utils._device_selection import get_queues
+
+
+def test_rejected_dbscan_hyperparameter() -> None:
+    """Keep automatic selection until an integer threshold is explicitly set."""
+    params = HyperParameters(
+        "dbscan", "compute", {"cpu_kd_tree_max_column_count": operator.index}, {}, None
+    )
+    with pytest.raises(TypeError):
+        params.cpu_kd_tree_max_column_count = None
+    assert params.is_default
+
+    params.cpu_kd_tree_max_column_count = 0
+    assert not params.is_default
 
 
 def generate_data(
