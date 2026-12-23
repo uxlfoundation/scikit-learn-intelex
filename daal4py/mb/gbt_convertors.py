@@ -200,10 +200,15 @@ class Node:
         # get cover and value for leaf nodes or internal nodes
         cover = tree.get("leaf_count", 0) or tree.get("internal_count", 0)
         value = tree.get("leaf_value", 0) or tree.get("threshold", 0)
+        default_left = tree.get("default_left", 0)
+        if not is_leaf and tree.get("missing_type") == "None":
+            # LightGBM treats NaN as zero when missing_type is "None".
+            # Set the default direction to the branch that zero takes.
+            default_left = 0.0 <= value
         return Node(
             cover=cover,
             is_leaf=is_leaf,
-            default_left=tree.get("default_left", 0),
+            default_left=default_left,
             feature=tree.get("split_feature"),
             value=value,
             split_op=None if is_leaf else "<=",
