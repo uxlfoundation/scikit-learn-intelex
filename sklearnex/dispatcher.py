@@ -468,7 +468,7 @@ def patch_sklearn(
     global_patch: bool = False,
     preview: bool = False,
 ) -> None:
-    """Apply patching to the ``sklearn`` module.
+    """Apply patching before importing estimators from ``sklearn``.
 
     Patches the ``sklearn`` module from |sklearn| to make calls to the accelerated
     versions of estimators and functions from the |sklearnex|, either as a whole
