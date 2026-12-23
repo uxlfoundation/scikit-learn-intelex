@@ -30,10 +30,11 @@ from sklearn.utils.validation import NotFittedError, check_is_fitted
 from daal4py.sklearn._utils import sklearn_check_version
 from onedal.datatypes import is_onedal_supported_device
 from onedal.utils._array_api import _is_numpy_namespace
+from onedal.utils._third_party import lazy_import
 
 from ..base import Tags, oneDALEstimator
 
-if sklearn_check_version("1.9"):
+if sklearn_check_version("1.9") and not sklearn_check_version("1.11"):
     from sklearn.utils._array_api import _estimator_with_converted_arrays
 
 
@@ -163,7 +164,9 @@ log_likelihood.__doc__ = _sklearn_log_likelihood.__doc__
 # called by scikit-learn through `move_estimator_to`, which was introduced
 # in version 1.9 together with `_estimator_with_converted_arrays`, so there's
 # no further version checks here.
+@lazy_import("array_api_compat")
 def base_move_estimator_to(
+    array_api_compat,
     estimator,
     converter,
     attrs_exclude: list[str],
@@ -175,24 +178,45 @@ def base_move_estimator_to(
         )
 
     out = clone(estimator)
-    out.__dict__ = {
-        k: (
-            _estimator_with_converted_arrays(v, converter)
-            if not is_numpy_non_numeric(v)
-            else v
-        )
-        for k, v in estimator.__dict__.items()
-        if k not in attrs_exclude
-    }
-    is_fitted = False
-    try:
+
+    if sklearn_check_version("1.11"):
         check_is_fitted(estimator)
-        is_fitted = True
-    except NotFittedError:
-        pass
-    is_supported_device = (
-        is_fitted
-        and attr_check_for_device is not None
-        and is_onedal_supported_device(getattr(out, attr_check_for_device, None))
-    )
+        params_names = estimator.get_params(deep=False)
+        out.__dict__ = {
+            k: (
+                converter(v)
+                if k not in params_names
+                and not is_numpy_non_numeric(v)
+                and array_api_compat.is_array_api_obj(v)
+                else v
+            )
+            for k, v in estimator.__dict__.items()
+            if k not in attrs_exclude
+        }
+        is_supported_device = (
+            attr_check_for_device is not None
+            and is_onedal_supported_device(getattr(out, attr_check_for_device, None))
+        )
+        return out, True, is_supported_device
+    else:
+        out.__dict__ = {
+            k: (
+                _estimator_with_converted_arrays(v, converter)
+                if not is_numpy_non_numeric(v)
+                else v
+            )
+            for k, v in estimator.__dict__.items()
+            if k not in attrs_exclude
+        }
+        is_fitted = False
+        try:
+            check_is_fitted(estimator)
+            is_fitted = True
+        except NotFittedError:
+            pass
+        is_supported_device = (
+            is_fitted
+            and attr_check_for_device is not None
+            and is_onedal_supported_device(getattr(out, attr_check_for_device, None))
+        )
     return out, is_fitted, is_supported_device
