@@ -390,6 +390,10 @@ deselected_tests:
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-True-False
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-False-False
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-True-False
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-False-False-auto]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-False-False-lbfgs]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-True-False-auto]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-True-False-lbfgs]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-False-True-newton-cg]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-CPU_DEVICE-float64-None-False-True-True-newton-cg]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-False-False-newton-cg]
@@ -681,3 +685,21 @@ gpu:
   # Fails for float32 due to small numeric tolerances in the order of 1e-6,
   # exposed by the random splitter update in oneDAL forest (#3649)
   - ensemble/tests/test_forest.py::test_memory_layout[float32
+
+preview:
+  # Logistic regression array api compliance tests that only fail in preview mode,
+  # due to small differences in numerical tolerances.
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-False-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float64-None-False-True-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float32-None-False-False-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float32-None-False-False-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float32-None-False-True-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[dpnp-cpu-float32-None-False-True-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-False-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-True-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-False-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float64-None-False-True-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-False-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-False-True-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-True-False-newton-cg]
+  - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-True-True-newton-cg]

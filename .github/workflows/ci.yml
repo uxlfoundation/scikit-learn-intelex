@@ -34,7 +34,7 @@ env:
   DPNP_VERSION: 0.21.0
   DPCTL_PY_VERSIONS: '3.11\|3.14'
   UXL_PYTHONVERSION: "3.13"
-  UXL_SKLEARNVERSION: "1.6"
+  UXL_SKLEARNVERSION: "1.10"
   ONEDAL_REPO: "uxlfoundation/oneDAL"
 
 jobs:
@@ -67,11 +67,11 @@ jobs:
       matrix:
         include:
           - PYTHON_VERSION: "3.11"
-            SKLEARN_VERSION: "1.6"
+            SKLEARN_VERSION: "1.7"
           - PYTHON_VERSION: "3.14"
-            SKLEARN_VERSION: "1.8"
-          - PYTHON_VERSION: "3.15"
             SKLEARN_VERSION: "1.9"
+          - PYTHON_VERSION: "3.15"
+            SKLEARN_VERSION: "1.10"
     name: LinuxNightly/venv Python${{ matrix.PYTHON_VERSION }}_Sklearn${{ matrix.SKLEARN_VERSION }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120
@@ -183,11 +183,11 @@ jobs:
       matrix:
         include:
           - PYTHON_VERSION: "3.11"
-            SKLEARN_VERSION: "1.6"
+            SKLEARN_VERSION: "1.7"
           - PYTHON_VERSION: "3.14"
-            SKLEARN_VERSION: "1.8"
-          - PYTHON_VERSION: "3.15"
             SKLEARN_VERSION: "1.9"
+          - PYTHON_VERSION: "3.15"
+            SKLEARN_VERSION: "1.10"
     name: WindowsNightly/venv Python${{ matrix.PYTHON_VERSION }}_Sklearn${{ matrix.SKLEARN_VERSION }}
     runs-on: windows-2025
     timeout-minutes: 120

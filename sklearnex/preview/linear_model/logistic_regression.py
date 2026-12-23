@@ -29,7 +29,6 @@ class LogisticRegressionCV(_daal4py_LogisticRegressionCV, _sklearnex_LogisticReg
     fit = _daal4py_LogisticRegressionCV.fit
     predict_proba = _sklearnex_LogisticRegression.predict_proba
     predict_log_proba = _sklearnex_LogisticRegression.predict_log_proba
-    decision_function = _sklearnex_LogisticRegression.decision_function
 
     __doc__ = _daal4py_LogisticRegressionCV.__doc__
 
