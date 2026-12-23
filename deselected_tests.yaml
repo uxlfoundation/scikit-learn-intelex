@@ -713,9 +713,3 @@ preview:
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-False-True-newton-cg]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-True-False-newton-cg]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[torch-cpu-float32-None-False-True-True-newton-cg]
-  # TODO: remove once input is no longer moved to numpy before being checked against
-  # the namespace of 'coef_'.
-  - linear_model/tests/test_logistic.py::test_logistic_regression_cv_array_api_compliance[dpnp-cpu-float64
-  - linear_model/tests/test_logistic.py::test_logistic_regression_cv_array_api_compliance[dpnp-cpu-float32
-  - linear_model/tests/test_logistic.py::test_logistic_regression_cv_array_api_compliance[torch-cpu-float64
-  - linear_model/tests/test_logistic.py::test_logistic_regression_cv_array_api_compliance[torch-cpu-float32
