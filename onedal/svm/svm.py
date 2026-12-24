@@ -22,6 +22,7 @@ from scipy import sparse as sp
 
 from daal4py.sklearn._utils import is_sparse
 
+from .. import onedal_check_version
 from .._device_offload import supports_queue
 from ..common._backend import bind_default_backend
 from ..common._estimator_checks import _check_is_fitted
@@ -144,24 +145,36 @@ class BaseSVM(ABC):
             max_iter = 10000 if self.max_iter == -1 else self.max_iter
             self.n_iter_ = max(1, max_iter)
 
+        # Not applicable to regressors, nor binary classifiers, nor oneDAL<2026.3
+        self.n_support_per_class_ = getattr(result.model, "n_support_per_class", None)
+        if self.n_support_per_class_ is not None:
+            self.n_support_per_class_ = from_table(self.n_support_per_class_, like=X)
+
         self._onedal_model = result.model
         return self
 
-    def _create_model(self, support_vectors_, dual_coef_, intercept_):
+    def _create_model(self, support_vectors_, dual_coef_, intercept_, n_support_=None):
         m = self.model()
 
+        self._sparse = is_sparse(support_vectors_)
         self.support_vectors_ = support_vectors_
         self.dual_coef_ = dual_coef_
         self.intercept_ = intercept_
-        self._sparse = is_sparse(support_vectors_)
         self.class_count_ = dual_coef_.shape[0] + 1
 
         m.support_vectors = to_table(support_vectors_)
         m.biases = to_table(intercept_)
         if sp.issparse(dual_coef_):
-            m.coeffs = to_table(dual_coef_.T.tocsr())
+            m.coeffs = to_table(dual_coef_.T.toarray())
         else:
             m.coeffs = to_table(dual_coef_.T)
+        if n_support_ is not None and onedal_check_version(2026, 3, 0):
+            m.class_count = self.class_count_
+            if self.class_count_ > 2:
+                self.n_support_per_class_ = n_support_
+                m.n_support_per_class = to_table(self.n_support_per_class_)
+            else:
+                self.n_support_per_class_ = None
 
         self._onedal_model = m
 
@@ -178,10 +191,14 @@ class BaseSVM(ABC):
         X = to_table(X, queue=queue)
 
         if self._onedal_model is None:
-            self._create_model(self.support_vectors_, self.dual_coef_, self.intercept_)
+            self._create_model(
+                self.support_vectors_,
+                self.dual_coef_,
+                self.intercept_,
+                getattr(self, "n_support_per_class_", None),
+            )
 
         params = self._get_onedal_params(X)
-
         return self.infer(params, self._onedal_model, X)
 
     def predict(self, X, queue=None):
@@ -275,8 +292,8 @@ class SVC(BaseSVM):
             algorithm=algorithm,
         )
 
-    def _create_model(self, support_vectors_, dual_coef_, intercept_) -> None:
-        super()._create_model(support_vectors_, dual_coef_, intercept_)
+    def _create_model(self, support_vectors_, dual_coef_, intercept_, support_) -> None:
+        super()._create_model(support_vectors_, dual_coef_, intercept_, support_)
         self._onedal_model.first_class_response = 0
         self._onedal_model.second_class_response = 1
 
@@ -386,8 +403,8 @@ class NuSVC(BaseSVM):
             algorithm=algorithm,
         )
 
-    def _create_model(self, support_vectors_, dual_coef_, intercept_) -> None:
-        super()._create_model(support_vectors_, dual_coef_, intercept_)
+    def _create_model(self, support_vectors_, dual_coef_, intercept_, support_) -> None:
+        super()._create_model(support_vectors_, dual_coef_, intercept_, support_)
         self._onedal_model.first_class_response = 0
         self._onedal_model.second_class_response = 1
 
