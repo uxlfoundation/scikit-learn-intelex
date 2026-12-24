@@ -29,8 +29,10 @@ mkdir $SAMPLES_DIR
 rsync -a --exclude='daal4py_data_science.ipynb' ../examples/notebooks/*.ipynb "$SAMPLES_DIR"
 
 # build the documentation
-export SPHINXOPTS="-W" # used by sphinx-build
-export O=${SPHINXOPTS} # makefile overrides SPHINXOPTS
+SPHINXOPTS=(-W)
+if [[ "$*" != *"--no-md"* ]]; then
+    SPHINXOPTS+=(-D llms_txt_enabled=1)
+fi
 
 # Build comes in two variants:
 # - As a standalone doc (for local development and CI)
@@ -50,15 +52,15 @@ if [[ "$*" == *"--gh-pages"* ]]; then
     export SOURCEDIR=sources
 
     HTML_DIR=$BUILDDIR/$SPHINXPROJ/$DOC_VERSION
-    sphinx-build -b html $SPHINXOPTS "$SOURCEDIR" "$HTML_DIR"
-    echo "<meta http-equiv=\"refresh\" content=\"0; URL='/$SPHINXPROJ/$DOC_VERSION/'\" / >" >> $BUILDDIR/$SPHINXPROJ/index.html
+    sphinx-build -b html -a "${SPHINXOPTS[@]}" "$SOURCEDIR" "$HTML_DIR"
+    echo "<meta http-equiv=\"refresh\" content=\"0; URL='/$SPHINXPROJ/$DOC_VERSION/'\" / >" > "$BUILDDIR/$SPHINXPROJ/index.html"
 else
-    make html
+    sphinx-build -b html -a -d _build/doctrees "${SPHINXOPTS[@]}" sources "$HTML_DIR"
 fi
 
 if [[ "$*" != *"--no-md"* ]]; then
-    python export_markdown.py "$HTML_DIR"
+    DOCS_HTML_DIR="$HTML_DIR" python -m unittest test_export_markdown
 fi
 
 #Run the link-checker after build avoid rate limit errors
-sphinx-build -b linkcheck -j auto $SPHINXOPTS sources _build/linkcheck
+sphinx-build -b linkcheck -j auto -W sources _build/linkcheck
