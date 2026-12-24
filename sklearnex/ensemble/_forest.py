@@ -921,9 +921,11 @@ class ForestRegressor(BaseForest, _sklearn_ForestRegressor):
 
     @staticmethod
     def _check_criterion(criterion):
+        # Mapped from 1.9 until removal in 1.11. 1.11 dev builds still map it,
+        # so compare strictly: only 1.11 release candidates and later skip this.
         if (
             sklearn_check_version("1.9")
-            and not sklearn_check_version("1.11")
+            and not sklearn_check_version("1.11rc0", strict=True)
             and isinstance(criterion, str)
             and criterion == "friedman_mse"
         ):

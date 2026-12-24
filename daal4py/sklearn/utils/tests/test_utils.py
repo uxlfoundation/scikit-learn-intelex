@@ -49,3 +49,27 @@ from daal4py.sklearn import _utils
 def test_daal_check_version(required_version, expected):
     actual = _utils.daal_check_version(required_version, (2020, "P", 100))
     assert actual == expected, f"{required_version=}, {expected=}, {actual=}"
+
+
+@pytest.mark.parametrize(
+    "required_version,available_version,strict,expected",
+    [
+        ("1.11", "1.11.0", False, True),
+        ("1.11", "1.10.2", False, False),
+        # pre-releases count as their final release by default
+        ("1.11", "1.11.dev0", False, True),
+        ("1.11", "1.11.0rc1", False, True),
+        # strict compares the full version
+        ("1.11", "1.11.dev0", True, False),
+        ("1.11", "1.11.0rc1", True, False),
+        ("1.11", "1.11.0", True, True),
+        ("1.11rc0", "1.11.dev0", True, False),
+        ("1.11rc0", "1.11.0rc1", True, True),
+        ("1.11rc0", "1.11.0", True, True),
+    ],
+)
+def test_package_check_version(required_version, available_version, strict, expected):
+    actual = _utils._package_check_version(
+        required_version, available_version, strict=strict
+    )
+    assert actual == expected, f"{required_version=}, {available_version=}, {strict=}"
