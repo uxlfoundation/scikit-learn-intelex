@@ -1233,30 +1233,6 @@ def test_lgb_random_forest(objective: str, from_treelite: bool) -> None:
         )
 
 
-@pytest.mark.parametrize("from_treelite", [False, True])
-def test_lgb_multiclass_ova_unsupported(from_treelite: bool) -> None:
-    """Reject OVA models whose predictions require independent sigmoids."""
-    X = np.arange(60).reshape(-1, 1)
-    y = np.repeat([0, 1, 2], 20)
-    model = lgb.train(
-        {
-            "objective": "multiclassova",
-            "num_class": 3,
-            "min_data_in_leaf": 1,
-            "num_threads": 1,
-            "verbosity": -1,
-            "seed": 123,
-            "deterministic": True,
-        },
-        lgb.Dataset(X, y),
-        num_boost_round=1,
-    )
-    if from_treelite:
-        model = treelite.frontend.from_lightgbm(model)
-    with pytest.raises(TypeError, match="One-vs-all classification is not supported"):
-        d4p.mb.convert_model(model)
-
-
 def test_lgb_unsupported():
     X, y = make_regression(n_samples=10, n_features=4, random_state=123)
     lgb_model = lgb.train(
@@ -1297,6 +1273,25 @@ def test_lgb_unsupported():
     )
     with pytest.raises(TypeError):
         d4p.mb.convert_model(lgb_model)
+
+    X = np.arange(60).reshape(-1, 1)
+    y = np.repeat([0, 1, 2], 20)
+    ova_model = lgb.train(
+        {
+            "objective": "multiclassova",
+            "num_class": 3,
+            "min_data_in_leaf": 1,
+            "num_threads": 1,
+            "verbosity": -1,
+            "seed": 123,
+            "deterministic": True,
+        },
+        lgb.Dataset(X, y),
+        num_boost_round=1,
+    )
+    for model_to_convert in (ova_model, treelite.frontend.from_lightgbm(ova_model)):
+        with pytest.raises(TypeError, match="One-vs-all classification is not supported"):
+            d4p.mb.convert_model(model_to_convert)
 
 
 def make_cb_model(
