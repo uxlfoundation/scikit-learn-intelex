@@ -17,9 +17,10 @@
 from onedal.spmd.covariance import EmpiricalCovariance as onedal_EmpiricalCovariance
 
 from ...covariance import EmpiricalCovariance as EmpiricalCovariance_Batch
+from .._base import SPMDEstimator
 
 
-class EmpiricalCovariance(EmpiricalCovariance_Batch):
+class EmpiricalCovariance(SPMDEstimator, EmpiricalCovariance_Batch):
     __doc__ = EmpiricalCovariance_Batch.__doc__
     _onedal_covariance = staticmethod(onedal_EmpiricalCovariance)
     # Each rank sees only its local shard; falling back would compute a local result.
