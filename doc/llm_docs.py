@@ -65,6 +65,14 @@ class SklearnexMarkdownTranslator(SphinxLlmMarkdownTranslator):
     visit_toctree = SphinxLlmMarkdownTranslator._skip
     visit_comment = SphinxLlmMarkdownTranslator._skip
 
+    def _fetch_ref_uri(self, node: nodes.reference) -> str:
+        """Keep references to the generated search page in HTML."""
+        uri = super()._fetch_ref_uri(node)
+        if uri == self.builder.link_token("search"):
+            directory = posixpath.dirname(self.builder.current_doc_name) or "."
+            return posixpath.relpath("search.html", directory)
+        return uri
+
     def visit_caption(self, node: nodes.caption) -> None:
         """Separate figure captions from the preceding block.
 
