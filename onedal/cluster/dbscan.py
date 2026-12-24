@@ -49,7 +49,13 @@ class DBSCAN:
     def _get_onedal_params(self, dtype=np.float32):
         return {
             "fptype": dtype,
-            "method": "by_default",
+            # 'kd_tree' and 'ball_tree' are named the same way in oneDAL
+            "method": (
+                self.algorithm
+                if self.algorithm in ("kd_tree", "ball_tree")
+                else "by_default"
+            ),
+            "leaf_size": int(self.leaf_size),
             "min_observations": int(self.min_samples),
             "epsilon": float(self.eps),
             "metric": self.metric,

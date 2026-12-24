@@ -33,6 +33,8 @@ from ._metrics import _METRIC_ALIASES, _onedal_minkowski
 
 # oneDAL computes only the euclidean distance before 2026.3
 _ONEDAL_HAS_METRICS = daal_check_version((2026, "P", 300))
+# oneDAL has no k-d and ball tree methods before 2026.5
+_ONEDAL_HAS_TREES = daal_check_version((2026, "P", 500))
 
 
 def _onedal_metric(metric, p, metric_params):
@@ -165,9 +167,18 @@ class DBSCAN(oneDALEstimator, _sklearn_DBSCAN):
             patching_status.and_conditions(
                 [
                     (
-                        self.algorithm in ["auto", "brute"],
-                        f"'{self.algorithm}' algorithm is not supported. "
-                        "Only 'auto' and 'brute' algorithms are supported",
+                        _ONEDAL_HAS_TREES or self.algorithm in ["auto", "brute"],
+                        f"'{self.algorithm}' algorithm requires oneDAL 2026.5 or "
+                        "later. Only 'auto' and 'brute' algorithms are supported "
+                        "before it.",
+                    ),
+                    (
+                        # scikit-learn raises for cosine with the trees
+                        self.algorithm in ["auto", "brute"]
+                        or metric is None
+                        or metric[0] != "cosine",
+                        f"'cosine' metric is not supported with '{self.algorithm}' "
+                        "algorithm.",
                     ),
                     (
                         metric is not None,
