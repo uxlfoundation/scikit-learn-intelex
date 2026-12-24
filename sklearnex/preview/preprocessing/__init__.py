@@ -14,6 +14,6 @@
 # limitations under the License.
 # ==============================================================================
 
-from ._data import MaxAbsScaler
+from ._data import MaxAbsScaler, StandardScaler
 
-__all__ = ["MaxAbsScaler"]
+__all__ = ["MaxAbsScaler", "StandardScaler"]

@@ -91,6 +91,17 @@ class IncrementalBasicStatistics(BasicStatistics):
         # get the _partial_result pointer from backend
         self._partial_result = self.partial_compute_result()
 
+    def _create_model(self, n_rows, sums, sum_squares, sum_squares_centered, queue=None):
+        # Continue from statistics computed elsewhere, as if partial_fit had seen them.
+        self._reset()
+        result = self._partial_result
+        (
+            result.partial_n_rows,
+            result.partial_sum,
+            result.partial_sum_squares,
+            result.partial_sum_squares_centered,
+        ) = to_table(n_rows, sums, sum_squares, sum_squares_centered, queue=queue)
+
     def __getstate__(self):
         # Since finalize_fit can't be dispatched without directly provided queue
         # and the dispatching policy can't be serialized, the computation is finalized

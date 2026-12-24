@@ -94,3 +94,5 @@ Current list of preview estimators:
      - Yes
    * - :obj:`sklearn.preprocessing.MaxAbsScaler`
      - Yes
+   * - :obj:`sklearn.preprocessing.StandardScaler`
+     - Yes
