@@ -36,6 +36,10 @@ struct method2t {
 
         ONEDAL_PARAM_DISPATCH_VALUE(method, "brute_force", ops, Float, method::brute_force);
         ONEDAL_PARAM_DISPATCH_VALUE(method, "by_default", ops, Float, method::by_default);
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
+        ONEDAL_PARAM_DISPATCH_VALUE(method, "kd_tree", ops, Float, method::kd_tree);
+        ONEDAL_PARAM_DISPATCH_VALUE(method, "ball_tree", ops, Float, method::ball_tree);
+#endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
         ONEDAL_PARAM_DISPATCH_THROW_INVALID_VALUE(method);
     }
 
@@ -83,6 +87,9 @@ struct params2desc {
         desc.set_metric(get_onedal_metric<distance_metric>(params));
         desc.set_degree(params["degree"].cast<double>());
 #endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260300
+#if defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
+        desc.set_leaf_size(params["leaf_size"].cast<std::int64_t>());
+#endif // defined(ONEDAL_VERSION) && ONEDAL_VERSION >= 20260500
 
         return desc;
     }

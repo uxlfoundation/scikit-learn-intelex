@@ -234,7 +234,8 @@ Clustering
        - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
        - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
        - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
-       - ``algorithm`` not in [``'brute'``, ``'auto'``]
+       - ``algorithm`` not in [``'brute'``, ``'auto'``] with oneDAL before 2026.5
+       - ``metric`` = ``'cosine'`` with ``algorithm`` in [``'kd_tree'``, ``'ball_tree'``]
      - Only dense data is supported
    * - :obj:`sklearn.cluster.HDBSCAN`
      - All parameters are supported except:
@@ -567,7 +568,8 @@ Clustering
        - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
        - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
        - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
-       - ``algorithm`` not in [``'brute'``, ``'auto'``]
+       - ``algorithm`` not in [``'brute'``, ``'auto'``] with oneDAL before 2026.5
+       - ``metric`` = ``'cosine'`` with ``algorithm`` in [``'kd_tree'``, ``'ball_tree'``]
      - Only dense data is supported
    * - :obj:`sklearn.cluster.HDBSCAN`
      - All parameters are supported except:
@@ -836,7 +838,8 @@ Clustering
        - ``metric`` not in [``'euclidean'``, ``'l2'``, ``'manhattan'``, ``'l1'``, ``'cityblock'``, ``'chebyshev'``, ``'minkowski'``, ``'cosine'``]
        - ``metric`` = ``'minkowski'`` with a degree of ``None`` or below ``1``
        - non-empty ``metric_params``, except ``{'p': ...}`` with ``metric`` = ``'minkowski'``
-       - ``algorithm`` not in [``'brute'``, ``'auto'``]
+       - ``algorithm`` not in [``'brute'``, ``'auto'``] with oneDAL before 2026.5
+       - ``metric`` = ``'cosine'`` with ``algorithm`` in [``'kd_tree'``, ``'ball_tree'``]
      - Only dense data is supported
 
 Dimensionality Reduction
