@@ -142,24 +142,32 @@ Notes about computed results
 - The shapes of SHAP contributions and interactions are consistent with the XGBoost results.
   In contrast, the `SHAP Python package <https://shap.readthedocs.io/en/latest/>`_ drops bias terms, resulting
   in SHAP contributions (SHAP interactions) with one fewer column (one fewer column and row) per observation.
-- Predictions for regression objectives are computed in the link scale only (what XGBoost calls "margin" and
-  LightGBM calls "raw").
+- For direct XGBoost imports, if the estimator or ``Booster`` has a ``best_iteration``,
+  conversion keeps all trees up to and including that round. Otherwise, it keeps every tree in the model.
+- Boosted regression models return predictions in the link scale, called "margin" in XGBoost and "raw" in LightGBM.
+  LightGBM random forests average tree responses before applying the objective's response transform.
+- For CatBoost classifiers, the converted model exposes the original class labels in ``classes_`` in
+  probability column order for the classes represented in the trees.
+  :meth:`daal4py.mb.GBTDAALModel.predict` returns class indices by default.
+  Pass ``return_labels=True`` for the original labels.
+- For LightGBM models with ``zero_as_missing=True``, use direct conversion. The Treelite
+  LightGBM importer drops this missing-value policy, so a Treelite model may give different
+  results for near-zero values and NaN.
 
 Limitations
 -----------
 
 - Models with categorical features are not supported.
-- Multi-class classification is only supported when the logic corresponds to multinomial logistic loss
-  instead of one-vs-rest.
-- Multioutput models are not supported. Multi-class classification models are always converted as 'one tree per
-  class', even if the trees have vector-valued leafs.
+- When a LightGBM feature uses zero as missing, all splits on that feature must use that policy.
+- Boosted multi-class classifiers support a multinomial logistic objective.
+- Binary CatBoost classifiers require a zero model bias and the default classification threshold of 0.5.
+- Multioutput models are not supported. Direct XGBoost imports require trees with scalar leaves.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models
   from loss functions that involve link functions (e.g. can be calculated for 'RMSE', but not for 'Poisson').
 - Objectives that are not for regression nor classification (e.g. ranking) are not supported.
-- Random forests converted to TreeLite can be supported when they are for regression or binary classification,
-  but not when they are for multi-class classification. In the case of binary classification, random forests
-  are converted as regression models since they do not apply a link function to predictions the same way
-  gradient boosting models do.
+- LightGBM random forests support regression, binary classification and multi-class classification. Treelite
+  can also import scikit-learn random forests for regression and binary classification. The converted
+  scikit-learn binary forest exposes the positive class probability through :meth:`daal4py.mb.GBTDAALModel.predict`.
 
 Performance tips
 ----------------
@@ -171,10 +179,8 @@ Optimizations are geared towards scenarios with relatively few trees. As the num
 to serve increases, speedups will become less substantial. For models with several thousand trees, there might
 be no acceleration when using ``daal4py`` compared to the original library that created the model.
 
-In the case of multi-class classification objectives, speedups will be larger for models built as 'one tree per
-class' (XGBoost parameter ``multi_strategy=one_output_per_tree``) than for models with vector-valued leafs.
-Note that models with vector-valued leafs will be translated into 'one tree per class' internally, so for cases
-with many classes, there might be no speed up in the case of ``multi_strategy=multi_output_tree``.
+For multiclass XGBoost models that you plan to import directly, train with
+``multi_strategy=one_output_per_tree`` to produce one tree per class in each boosting round.
 
 Documentation
 -------------

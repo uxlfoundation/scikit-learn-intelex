@@ -17,13 +17,32 @@
 import json
 import warnings
 from collections import deque
-from copy import deepcopy
-from tempfile import NamedTemporaryFile
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Deque, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
 from .. import gbt_clf_model_builder, gbt_reg_model_builder
+
+
+@dataclass(frozen=True)
+class ScalarTreeEnsemble:
+    """Native raw-score models and response metadata for each output."""
+
+    models: tuple[Any, ...]
+    tree_counts: tuple[int, ...]
+    base_scores: tuple[float, ...]
+    postprocessor: str
+    sigmoid_alpha: float
+    average_output: bool
+
+    @property
+    def is_classifier(self) -> bool:
+        """Whether the response contains class probabilities."""
+        return self.postprocessor in ("sigmoid", "softmax")
 
 
 class CatBoostNode:
@@ -94,16 +113,6 @@ class CatBoostModelData:
         else:
             return len(self.trees)
 
-    @property
-    def scale(self):
-        return self.__data["scale_and_bias"][0]
-
-    @property
-    def default_left(self):
-        dpo = self.__data["model_info"]["params"]["data_processing_options"]
-        nan_mode = dpo["float_features_binarization"]["nan_mode"]
-        return int(nan_mode.lower() == "min")
-
 
 class Node:
     """Helper class holding Tree Node information"""
@@ -113,7 +122,7 @@ class Node:
         cover: float,
         is_leaf: bool,
         default_left: bool,
-        feature: int,
+        feature: Optional[int],
         value: float,
         split_op: Optional[str] = None,
         n_children: int = 0,
@@ -135,46 +144,72 @@ class Node:
         self.position = position
 
     @staticmethod
-    def from_xgb_dict(
-        input_dict: Dict[str, Any], feature_names_to_indices: dict[str, int]
-    ) -> "Node":
-        if "children" in input_dict:
-            left_child = Node.from_xgb_dict(
-                input_dict["children"][0], feature_names_to_indices
-            )
-            right_child = Node.from_xgb_dict(
-                input_dict["children"][1], feature_names_to_indices
-            )
-            n_children = 2 + left_child.n_children + right_child.n_children
-        else:
-            left_child = None
-            right_child = None
-            n_children = 0
-        is_leaf = "leaf" in input_dict
-        default_left = "yes" in input_dict and input_dict["yes"] == input_dict["missing"]
-        feature = input_dict.get("split")
-        if feature:
-            feature = feature_names_to_indices[feature]
+    def from_xgboost_tree(tree: dict[str, Any], node_id: int, weight: float) -> "Node":
+        """Read a subtree from the arrays in an XGBoost model.
+
+        Parameters
+        ----------
+        tree : dict
+            Serialized XGBoost tree.
+        node_id : int
+            Index of the subtree root in the node arrays.
+        weight : float
+            Prediction weight of the tree, including DART normalization.
+
+        Returns
+        -------
+        Node
+            Root of the converted subtree.
+        """
+        left_id = tree["left_children"][node_id]
+        is_leaf = left_id == -1
+        value = np.float32(tree["split_conditions"][node_id])
+        cover = tree["sum_hessian"][node_id]
         if is_leaf:
-            value = input_dict["leaf"]
-        else:
-            # XGBoost dumps its float32 thresholds as longer decimals, e.g.
-            # 0.99734545 as '0.997345448', so round back to the one it splits on
-            value = float(np.float32(input_dict["split_condition"]))
+            return Node(
+                cover=cover,
+                is_leaf=True,
+                default_left=False,
+                feature=None,
+                value=float(value * np.float32(weight)),
+            )
+
+        if tree["split_type"][node_id] != 0:
+            raise TypeError("Models with categorical splits are not supported.")
+        left_child = Node.from_xgboost_tree(tree, left_id, weight)
+        right_child = Node.from_xgboost_tree(
+            tree, tree["right_children"][node_id], weight
+        )
         return Node(
-            cover=input_dict["cover"],
-            is_leaf=is_leaf,
-            default_left=default_left,
-            feature=feature,
-            value=value,
-            split_op=None if is_leaf else "<",
-            n_children=n_children,
+            cover=cover,
+            is_leaf=False,
+            default_left=bool(tree["default_left"][node_id]),
+            feature=tree["split_indices"][node_id],
+            value=float(value),
+            split_op="<",
+            n_children=2 + left_child.n_children + right_child.n_children,
             left_child=left_child,
             right_child=right_child,
         )
 
     @staticmethod
-    def from_lightgbm_dict(input_dict: Dict[str, Any]) -> "Node":
+    def from_lightgbm_dict(
+        input_dict: Dict[str, Any], missing_types: dict[int, set[str]]
+    ) -> "Node":
+        """Read a LightGBM subtree and record numerical missing modes.
+
+        Parameters
+        ----------
+        input_dict : dict
+            Dump of a tree or subtree.
+        missing_types : dict
+            Missing modes observed for each feature.
+
+        Returns
+        -------
+        Node
+            Root of the converted subtree.
+        """
         if "tree_structure" in input_dict:
             tree = input_dict["tree_structure"]
         else:
@@ -182,12 +217,12 @@ class Node:
 
         n_children = 0
         if "left_child" in tree:
-            left_child = Node.from_lightgbm_dict(tree["left_child"])
+            left_child = Node.from_lightgbm_dict(tree["left_child"], missing_types)
             n_children += 1 + left_child.n_children
         else:
             left_child = None
         if "right_child" in tree:
-            right_child = Node.from_lightgbm_dict(tree["right_child"])
+            right_child = Node.from_lightgbm_dict(tree["right_child"], missing_types)
             n_children += 1 + right_child.n_children
         else:
             right_child = None
@@ -196,6 +231,10 @@ class Node:
         if not is_leaf and tree.get("decision_type", "<=") != "<=":
             # '==' marks a categorical split, whose threshold is a category list
             raise TypeError("Models with categorical features are not supported.")
+        if not is_leaf:
+            missing_types.setdefault(tree["split_feature"], set()).add(
+                tree["missing_type"]
+            )
 
         # get cover and value for leaf nodes or internal nodes
         cover = tree.get("leaf_count", 0) or tree.get("internal_count", 0)
@@ -218,20 +257,24 @@ class Node:
         )
 
     @staticmethod
-    def from_treelite_dict(dict_all_nodes: list[dict[str, Any]], node_id: int) -> "Node":
+    def from_treelite_dict(
+        dict_all_nodes: list[dict[str, Any]], node_id: int, cover_key: str
+    ) -> "Node":
         this_node = dict_all_nodes[node_id]
         is_leaf = "leaf_value" in this_node
         default_left = this_node.get("default_left", False)
 
         n_children = 0
         if "left_child" in this_node:
-            left_child = Node.from_treelite_dict(dict_all_nodes, this_node["left_child"])
+            left_child = Node.from_treelite_dict(
+                dict_all_nodes, this_node["left_child"], cover_key
+            )
             n_children += 1 + left_child.n_children
         else:
             left_child = None
         if "right_child" in this_node:
             right_child = Node.from_treelite_dict(
-                dict_all_nodes, this_node["right_child"]
+                dict_all_nodes, this_node["right_child"], cover_key
             )
             n_children += 1 + right_child.n_children
         else:
@@ -253,7 +296,7 @@ class Node:
                 )
 
         return Node(
-            cover=this_node.get("sum_hess", 0.0),
+            cover=this_node.get(cover_key, 0.0),
             is_leaf=is_leaf,
             default_left=default_left,
             feature=this_node.get("split_feature_id"),
@@ -337,70 +380,102 @@ class TreeList(list):
     model builders from various objects"""
 
     @staticmethod
-    def from_xgb_booster(
-        booster, max_trees: int, feature_names_to_indices: dict[str, int]
+    def from_xgboost_model(
+        gradient_booster: dict[str, Any], end_round: int | None
     ) -> "TreeList":
+        """Read scalar trees from a serialized XGBoost gradient booster.
+
+        Parameters
+        ----------
+        gradient_booster : dict
+            The gradient booster section of a saved XGBoost model.
+        end_round : int or None
+            Exclusive boosting-round limit. None selects all trees.
+
+        Returns
+        -------
+        TreeList
+            Trees in round-robin output-group order for the oneDAL builder.
         """
-        Load a TreeList from an xgb.Booster object
-        Note: We cannot type-hint the xgb.Booster without loading xgb as dependency in pyx code,
-              therefore not type hint is added.
-        """
+        # Older XGBoost versions wrap the tree booster and its weights separately.
+        if gradient_booster["name"] == "dart":
+            model = gradient_booster["gbtree"]["model"]
+            weights = gradient_booster["weight_drop"]
+        else:
+            model = gradient_booster["model"]
+            weights = model.get("weight_drop")
 
-        # Note: in XGBoost, it's possible to use 'int' type for features that contain
-        # non-integer floating points. In such case, the training procedure and JSON
-        # export from XGBoost will not treat them any differently from 'q'-type
-        # (numeric) features, but the per-tree JSON text dumps used here will output
-        # a split threshold rounded to the nearest integer for those 'int' features,
-        # even if the booster internally has thresholds with decimal points and outputs
-        # them as such in the full-model JSON dumps. Hence the need for this override
-        # mechanism. If this behavior changes in XGBoost, then this conversion and
-        # override can be removed.
-        orig_feature_types = None
-        try:
-            if hasattr(booster, "feature_types"):
-                feature_types = booster.feature_types
-                orig_feature_types = deepcopy(feature_types)
-                if feature_types:
-                    for i in range(len(feature_types)):
-                        if feature_types[i] == "int":
-                            feature_types[i] = "float"
-                    booster.feature_types = feature_types
+        trees = model["trees"]
+        tree_info = model["tree_info"]
+        if end_round is not None and trees:
+            if "iteration_indptr" in model:
+                end_tree = model["iteration_indptr"][end_round]
+            else:
+                n_groups = max(tree_info) + 1
+                n_parallel_trees = int(
+                    model["gbtree_model_param"].get("num_parallel_tree", 1)
+                )
+                end_tree = end_round * n_groups * n_parallel_trees
+            trees = trees[:end_tree]
 
-            tl = TreeList()
-            dump = booster.get_dump(dump_format="json", with_stats=True)
-        finally:
-            if orig_feature_types:
-                booster.feature_types = orig_feature_types
-        for tree_id, raw_tree in enumerate(dump):
-            if max_trees > 0 and tree_id == max_trees:
-                break
-            raw_tree_parsed = json.loads(raw_tree)
-            root_node = Node.from_xgb_dict(raw_tree_parsed, feature_names_to_indices)
-            tl.append(TreeView(tree_id=tree_id, root_node=root_node))
+        groups: dict[int, list[TreeView]] = {}
+        for tree_id, tree in enumerate(trees):
+            if int(tree["tree_param"]["size_leaf_vector"]) > 1:
+                raise TypeError("XGBoost trees with vector leaves are not supported.")
+            weight = 1.0 if weights is None else weights[tree_id]
+            root_node = Node.from_xgboost_tree(tree, 0, weight)
+            group = groups.setdefault(tree_info[tree_id], [])
+            group.append(TreeView(tree_id=tree_id, root_node=root_node))
 
-        return tl
+        return TreeList(
+            tree
+            for round_trees in zip(*(groups[i] for i in sorted(groups)), strict=True)
+            for tree in round_trees
+        )
 
     @staticmethod
-    def from_lightgbm_booster_dump(dump: Dict[str, Any]) -> "TreeList":
-        """
-        Load a TreeList from a lgbm Booster dump
-        Note: We cannot type-hint the the Model without loading lightgbm as dependency in pyx code,
-              therefore not type hint is added.
+    def from_lightgbm_booster_dump(
+        dump: Dict[str, Any],
+    ) -> "tuple[TreeList, tuple[int, ...]]":
+        """Read trees and identify LightGBM's zero-as-missing columns.
+
+        Parameters
+        ----------
+        dump : dict
+            Native booster dump.
+
+        Returns
+        -------
+        tuple
+            Trees and feature indices that treat near-zero values as missing.
         """
         tl = TreeList()
+        missing_types: dict[int, set[str]] = {}
         for tree_id, tree_dict in enumerate(dump["tree_info"]):
-            root_node = Node.from_lightgbm_dict(tree_dict)
+            root_node = Node.from_lightgbm_dict(tree_dict, missing_types)
             tl.append(TreeView(tree_id=tree_id, root_node=root_node))
 
-        return tl
+        zero_features = tuple(
+            feature for feature, types in missing_types.items() if "Zero" in types
+        )
+        if any(len(missing_types[feature]) > 1 for feature in zero_features):
+            raise TypeError(
+                "LightGBM features with mixed zero-as-missing modes are not supported."
+            )
+        return tl, zero_features
 
     @staticmethod
-    def from_treelite_dict(tl_json: Dict[str, Any]) -> "TreeList":
+    def from_treelite_dict(tl_json: Dict[str, Any]) -> "tuple[TreeList, bool]":
         tl = TreeList()
+        has_cover = True
         for tree_id, tree_dict in enumerate(tl_json["trees"]):
-            root_node = Node.from_treelite_dict(tree_dict["nodes"], 0)
+            nodes = tree_dict["nodes"]
+            # XGBoost stores Hessian sums and LightGBM stores sample counts.
+            cover_key = "sum_hess" if "sum_hess" in nodes[0] else "data_count"
+            has_cover = has_cover and all(node.get(cover_key, 0) > 0 for node in nodes)
+            root_node = Node.from_treelite_dict(nodes, 0, cover_key)
             tl.append(TreeView(tree_id=tree_id, root_node=root_node))
-        return tl
+        return tl, has_cover
 
     def __setitem__(self):
         raise NotImplementedError(
@@ -412,11 +487,34 @@ def get_lightgbm_params(booster):
     return booster.dump_model()
 
 
-def get_xgboost_params(booster):
-    return json.loads(booster.save_config())
+def get_xgboost_model(booster: Any) -> dict[str, Any]:
+    """Read the learner from the full XGBoost model serialization.
+
+    Parameters
+    ----------
+    booster : xgboost.Booster
+        Fitted model whose tree arrays and metadata will be read.
+
+    Returns
+    -------
+    dict
+        Learner section of the serialized model.
+    """
+    try:
+        raw_model = booster.save_raw(raw_format="json")
+    except TypeError:
+        # Older XGBoost versions can write JSON to a file through save_model.
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            booster.save_model(str(path))
+            raw_model = path.read_bytes()
+    return json.loads(raw_model)["learner"]
 
 
 def get_catboost_params(booster):
+    if not booster.is_fitted():
+        raise RuntimeError("Model should be fitted before exporting to daal4py.")
+
     with NamedTemporaryFile() as fp:
         booster.save_model(fp.name, "json")
         fp.seek(0)
@@ -431,6 +529,7 @@ def get_gbt_model_from_tree_list(
     n_features: int,
     n_classes: int,
     base_score: Optional[Union[float, List[float]]] = None,
+    leaf_scale: float = 1.0,
 ):
     """Return a GBT Model from TreeList"""
 
@@ -462,7 +561,9 @@ def get_gbt_model_from_tree_list(
 
         if tree.is_leaf:
             mb.add_leaf(
-                tree_id=tree_id, response=tree.value + intercept_add, cover=tree.cover
+                tree_id=tree_id,
+                response=tree.value * leaf_scale + intercept_add,
+                cover=tree.cover,
             )
             continue
 
@@ -492,7 +593,7 @@ def get_gbt_model_from_tree_list(
             if node.is_leaf:
                 mb.add_leaf(
                     tree_id=tree_id,
-                    response=node.value + intercept_add,
+                    response=node.value * leaf_scale + intercept_add,
                     cover=node.cover,
                     parent_id=node.parent_id,
                     position=node.position,
@@ -518,16 +619,72 @@ def get_gbt_model_from_tree_list(
     return mb.model(base_score=base_score if isinstance(base_score, float) else None)
 
 
-def get_gbt_model_from_lightgbm(model: Any, booster=None) -> Any:
+def get_scalar_tree_ensemble(
+    trees: TreeList,
+    n_features: int,
+    output_indices: Iterable[int],
+    base_scores: list[float],
+    postprocessor: str,
+    sigmoid_alpha: float,
+    average_output: bool,
+) -> ScalarTreeEnsemble:
+    """Build one raw-score model for each output of an ensemble.
+
+    Parameters
+    ----------
+    trees : TreeList
+        Scalar trees with their original, unscaled leaf responses.
+    n_features : int
+        Number of input features.
+    output_indices : iterable of int
+        Output index of each tree. A shared tree in a scalar model can use -1.
+    base_scores : list of float
+        Intercepts in margin scale, applied after tree aggregation.
+    postprocessor : str
+        Response transform applied after tree aggregation.
+    sigmoid_alpha : float
+        Margin scale for sigmoid transforms.
+    average_output : bool
+        Average tree responses for each output before the response transform.
+
+    Returns
+    -------
+    ScalarTreeEnsemble
+        Native predictors and the metadata for combining their outputs.
+    """
+    groups = [TreeList() for _ in base_scores]
+    for tree, output_index in zip(trees, output_indices, strict=True):
+        groups[max(output_index, 0)].append(tree)
+    tree_counts = tuple(len(group) for group in groups)
+    if not all(tree_counts):
+        raise TypeError("Scalar ensembles require at least one tree for each output.")
+
+    models = tuple(
+        get_gbt_model_from_tree_list(
+            group,
+            n_iterations=count,
+            is_regression=True,
+            n_features=n_features,
+            n_classes=1,
+        )
+        for group, count in zip(groups, tree_counts, strict=True)
+    )
+    return ScalarTreeEnsemble(
+        models,
+        tree_counts,
+        tuple(base_scores),
+        postprocessor,
+        sigmoid_alpha,
+        average_output,
+    )
+
+
+def get_gbt_model_from_lightgbm(
+    model: Any, booster: dict[str, Any] | None = None
+) -> tuple[Any, float, tuple[int, ...]]:
     model_str = model.model_to_string()
     if "is_linear=1" in model_str:
         raise TypeError("Linear trees are not supported.")
-    if "[boosting: dart]" in model_str:
-        raise TypeError(
-            "'Dart' booster is not supported. Try converting to 'treelite' first."
-        )
-    if "[boosting: rf]" in model_str:
-        raise TypeError("Random forest boosters are not supported.")
     if ("[objective: lambdarank]" in model_str) or (
         "[objective: rank_xendcg]" in model_str
     ):
@@ -537,63 +694,87 @@ def get_gbt_model_from_lightgbm(model: Any, booster=None) -> Any:
         booster = model.dump_model()
 
     n_features = booster["max_feature_idx"] + 1
-    n_iterations = len(booster["tree_info"]) / booster["num_tree_per_iteration"]
+    n_iterations = len(booster["tree_info"]) // booster["num_tree_per_iteration"]
     n_classes = booster["num_tree_per_iteration"]
 
     is_regression = False
-    objective_fun = booster["objective"]
-    if n_classes > 2:
-        if ("ova" in objective_fun) or ("ovr" in objective_fun):
-            raise TypeError(
-                "Only multiclass (softmax) objective is supported for multiclass classification"
-            )
-    elif "binary" in objective_fun:  # nClasses == 1
-        n_classes = 2
-    else:
-        is_regression = True
+    objective_fun, *objective_params = booster["objective"].split()
+    if objective_fun == "multiclassova":
+        raise TypeError("One-vs-all classification is not supported.")
+    leaf_scale = 1.0
+    sigmoid_alpha = next(
+        (
+            float(param.split(":", 1)[1])
+            for param in objective_params
+            if param.startswith("sigmoid:")
+        ),
+        1.0,
+    )
+    trees, zero_features = TreeList.from_lightgbm_booster_dump(booster)
+    average_output = booster["average_output"]
+    if average_output:
+        postprocessor = {
+            "binary": "sigmoid",
+            "cross_entropy": "sigmoid",
+            "cross_entropy_lambda": "logarithm_one_plus_exp",
+            "gamma": "exponential",
+            "multiclass": "softmax",
+            "poisson": "exponential",
+            "tweedie": "exponential",
+        }.get(
+            objective_fun, "signed_square" if "sqrt" in objective_params else "identity"
+        )
+        return (
+            get_scalar_tree_ensemble(
+                trees,
+                n_features,
+                (i % n_classes for i in range(len(trees))),
+                [0.0] * n_classes,
+                postprocessor,
+                sigmoid_alpha,
+                average_output,
+            ),
+            1.0,
+            zero_features,
+        )
 
-    tree_list = TreeList.from_lightgbm_booster_dump(booster)
+    if n_classes <= 2:
+        if objective_fun == "binary":  # nClasses == 1
+            n_classes = 2
+            # The oneDAL binary predictor applies a sigmoid with unit scale.
+            leaf_scale = sigmoid_alpha
+        else:
+            is_regression = True
 
-    return get_gbt_model_from_tree_list(
-        tree_list,
+    # LightGBM stores DART normalization in the dumped leaf responses.
+    daal_model = get_gbt_model_from_tree_list(
+        trees,
         n_iterations=n_iterations,
         is_regression=is_regression,
         n_features=n_features,
         n_classes=n_classes,
+        leaf_scale=leaf_scale,
     )
+    return daal_model, leaf_scale, zero_features
 
 
-def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
-    # Note: in the absence of any feature names, XGBoost will generate
-    # tree json dumps where features are named 'f0..N'. While the JSONs
-    # of the whole model will have feature indices, the per-tree JSONs
-    # used here always use string names instead, hence the need for this.
-    feature_names = booster.feature_names
-    if feature_names:
-        feature_names_to_indices = {fname: ind for ind, fname in enumerate(feature_names)}
-    else:
-        feature_names_to_indices = {
-            f"f{ind}": ind for ind in range(booster.num_features())
-        }
+def get_gbt_model_from_xgboost(
+    learner: dict[str, Any], end_round: int | None = None
+) -> Any:
+    gradient_booster = learner["gradient_booster"]
+    if gradient_booster["name"] not in ("gbtree", "dart"):
+        raise TypeError("Only XGBoost tree boosters are supported.")
 
-    if xgb_config is None:
-        xgb_config = get_xgboost_params(booster)
-
-    if xgb_config["learner"]["learner_train_param"]["booster"] != "gbtree":
-        raise TypeError(
-            "Only 'gbtree' booster type is supported. For DART, try converting to 'treelite' first."
-        )
-
-    n_targets = xgb_config["learner"]["learner_model_param"].get("num_target")
-    if n_targets is not None and int(n_targets) > 1:
+    model_params = learner["learner_model_param"]
+    if int(model_params.get("num_target", 1)) > 1:
         raise TypeError("Multi-target boosters are not supported.")
 
-    n_features = int(xgb_config["learner"]["learner_model_param"]["num_feature"])
-    n_classes = int(xgb_config["learner"]["learner_model_param"]["num_class"])
+    n_features = int(model_params["num_feature"])
+    n_classes = int(model_params["num_class"])
     # Note: base scores in XGBoost might be vector-valued starting from version 3.1.0.
     # When this is the case, the 'base_score' attribute will be a JSON list, otherwise
     # it will be a scalar. Note that in either case, it will be in the response scale.
-    base_score_str: str = xgb_config["learner"]["learner_model_param"]["base_score"]
+    base_score_str: str = model_params["base_score"]
     if base_score_str.startswith("["):
         base_score = json.loads(base_score_str)
         if len(base_score) == 1:
@@ -604,7 +785,7 @@ def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
         base_score = float(base_score_str)
 
     is_regression = False
-    objective_fun = xgb_config["learner"]["learner_train_param"]["objective"]
+    objective_fun = learner["objective"]["name"]
 
     # Note: the base score from XGBoost is in the response scale, but the predictions
     # are calculated in the link scale, so when there is a non-identity link function,
@@ -634,16 +815,15 @@ def get_gbt_model_from_xgboost(booster: Any, xgb_config=None) -> Any:
     else:
         is_regression = True
 
-    # max_trees=0 if best_iteration does not exist
-    max_trees = getattr(booster, "best_iteration", -1) + 1
-    if n_classes > 2:
-        max_trees *= n_classes
-    tree_list = TreeList.from_xgb_booster(booster, max_trees, feature_names_to_indices)
+    if objective_fun in ("multi:softprob", "multi:softmax") and n_classes == 2:
+        raise TypeError(
+            "Two-class XGBoost boosters with a multiclass objective are not supported."
+        )
 
-    if hasattr(booster, "best_iteration"):
-        n_iterations = booster.best_iteration + 1
-    else:
-        n_iterations = len(tree_list) // (n_classes if n_classes > 2 else 1)
+    tree_list = TreeList.from_xgboost_model(gradient_booster, end_round)
+    if not tree_list:
+        raise TypeError("XGBoost boosters without trees are not supported.")
+    n_iterations = len(tree_list) // (n_classes if n_classes > 2 else 1)
 
     return get_gbt_model_from_tree_list(
         tree_list,
@@ -677,11 +857,8 @@ def __calc_node_weights_from_leaf_weights(weights):
     return result[::-1]
 
 
-def get_gbt_model_from_catboost(booster: Any) -> Any:
-    if not booster.is_fitted():
-        raise RuntimeError("Model should be fitted before exporting to daal4py.")
-
-    model = CatBoostModelData(get_catboost_params(booster))
+def get_gbt_model_from_catboost(booster: Any, dump: dict[str, Any]) -> tuple[Any, bool]:
+    model = CatBoostModelData(dump)
 
     if model.has_categorical_features:
         raise NotImplementedError(
@@ -704,6 +881,17 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
         else:
             raise TypeError("Multi-output models are not supported.")
 
+    scale, cb_bias = booster.get_scale_and_bias()
+    if model.n_classes == 2:
+        if float(dump["model_info"].get("binclass_probability_threshold", 0.5)) != 0.5:
+            raise TypeError(
+                "Custom CatBoost binary probability thresholds are not supported."
+            )
+        if cb_bias != 0:
+            raise TypeError(
+                "Nonzero model bias is not supported for binary CatBoost classifiers."
+            )
+
     if model.is_classification:
         mb = gbt_clf_model_builder(
             n_features=model.n_features,
@@ -721,7 +909,14 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
         if feature["borders"]:
             for feature_border in feature["borders"]:
                 splits.append(
-                    {"feature_index": feature["feature_index"], "value": feature_border}
+                    {
+                        "feature_index": feature["feature_index"],
+                        "value": feature_border,
+                        "default_left": not (
+                            feature["has_nans"]
+                            and feature["nan_value_treatment"] == "AsTrue"
+                        ),
+                    }
                 )
 
     # Note: catboost models might have a 'bias' (intercept) which gets added
@@ -731,7 +926,6 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
     # adds the intercept to every terminal node instead, by dividing it equally
     # among all trees. Usually, catboost would anyway set them to zero, but it
     # still allows setting custom intercepts.
-    cb_bias = booster.get_scale_and_bias()[1]
     add_intercept_to_each_node = isinstance(cb_bias, list)
     if add_intercept_to_each_node:
         cb_bias = np.array(cb_bias) / model.n_iterations
@@ -779,11 +973,11 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
             else:
                 root_node = CatBoostNode()
                 if model.is_classification and model.n_classes > 2:
-                    root_node.value = [value * model.scale for value in tree["value"]]
+                    root_node.value = [value * scale for value in tree["value"]]
                     if add_intercept_to_each_node:
                         root_node.value = add_vector_bias(root_node.value)
                 else:
-                    root_node.value = [tree["value"] * model.scale]
+                    root_node.value = [tree["value"] * scale]
             trees_explicit.append((root_node, n_nodes))
 
     tree_id = []
@@ -818,7 +1012,6 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                 if count == model.n_iterations:
                     class_label += 1
                     count = 0
-
             elif model.is_classification:
                 tree_id.append(mb.create_tree(n_nodes, 0))
             else:
@@ -836,7 +1029,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                 if cur_tree_depth == 0:
                     mb.add_leaf(
                         tree_id=cur_tree_id,
-                        response=cur_tree_leaf_val[class_label] * model.scale
+                        response=cur_tree_leaf_val[class_label] * scale
                         + (cb_bias[class_label] if add_intercept_to_each_node else 0),
                         cover=cur_tree_leaf_weights[0],
                     )
@@ -854,7 +1047,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                         tree_id=cur_tree_id,
                         feature_index=cur_level_split["feature_index"],
                         feature_value=cur_level_split["value"],
-                        default_left=model.default_left,
+                        default_left=cur_level_split["default_left"],
                         cover=root_weight,
                     )
                     prev_level_nodes = [root_id]
@@ -877,7 +1070,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=0,
                                 feature_index=cur_level_split["feature_index"],
                                 feature_value=cur_level_split["value"],
-                                default_left=model.default_left,
+                                default_left=cur_level_split["default_left"],
                                 cover=cover_nodes,
                             )
                             # cur_level_node_index += 1
@@ -887,7 +1080,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=1,
                                 feature_index=cur_level_split["feature_index"],
                                 feature_value=cur_level_split["value"],
-                                default_left=model.default_left,
+                                default_left=cur_level_split["default_left"],
                                 cover=cover_nodes,
                             )
                             # cur_level_node_index += 1
@@ -901,7 +1094,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
                                 response=cur_tree_leaf_val[2 * last_level_node_num]
-                                * model.scale,
+                                * scale,
                                 parent_id=prev_level_nodes[last_level_node_num],
                                 position=0,
                                 cover=cur_tree_leaf_weights[2 * last_level_node_num],
@@ -909,7 +1102,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
                                 response=cur_tree_leaf_val[2 * last_level_node_num + 1]
-                                * model.scale,
+                                * scale,
                                 parent_id=prev_level_nodes[last_level_node_num],
                                 position=1,
                                 cover=cur_tree_leaf_weights[2 * last_level_node_num + 1],
@@ -925,7 +1118,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             ) * n_tree_each_iter + class_label
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
-                                response=cur_tree_leaf_val[left_index] * model.scale
+                                response=cur_tree_leaf_val[left_index] * scale
                                 + (
                                     cb_bias[class_label]
                                     if add_intercept_to_each_node
@@ -937,7 +1130,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             )
                             mb.add_leaf(
                                 tree_id=cur_tree_id,
-                                response=cur_tree_leaf_val[right_index] * model.scale
+                                response=cur_tree_leaf_val[right_index] * scale
                                 + (
                                     cb_bias[class_label]
                                     if add_intercept_to_each_node
@@ -949,7 +1142,6 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                             )
     else:
         shap_ready = False
-        scale = booster.get_scale_and_bias()[0]
         for class_label in range(n_tree_each_iter):
             for i in range(model.n_iterations):
                 root_node = trees_explicit[i][0]
@@ -961,7 +1153,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                         tree_id=cur_tree_id,
                         feature_index=root_node.split["feature_index"],
                         feature_value=root_node.split["value"],
-                        default_left=model.default_left,
+                        default_left=root_node.split["default_left"],
                         cover=0.0,
                     )
                     nodes_queue = [(root_node, root_id)]
@@ -976,7 +1168,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=0,
                                 feature_index=left_node.split["feature_index"],
                                 feature_value=left_node.split["value"],
-                                default_left=model.default_left,
+                                default_left=left_node.split["default_left"],
                                 cover=0.0,
                             )
                             nodes_queue.append((left_node, left_node_id))
@@ -1002,7 +1194,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 position=1,
                                 feature_index=right_node.split["feature_index"],
                                 feature_value=right_node.split["value"],
-                                default_left=model.default_left,
+                                default_left=right_node.split["default_left"],
                                 cover=0.0,
                             )
                             nodes_queue.append((right_node, right_node_id))
@@ -1033,31 +1225,62 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
     if all_trees_are_empty and not model.is_symmetric_tree:
         shap_ready = True
 
-    intercept = 0.0
-    if not add_intercept_to_each_node:
-        intercept = booster.get_scale_and_bias()[1]
-    return mb.model(base_score=intercept), shap_ready
+    return mb.model(base_score=0.0 if add_intercept_to_each_node else cb_bias), shap_ready
 
 
 def get_gbt_model_from_treelite(
     tl_model: "treelite.model.Model",
-) -> tuple[Any, int, int, bool]:
+) -> tuple[Any, int, int, bool, float]:
     model_json = json.loads(tl_model.dump_as_json())
     task_type = model_json["task_type"]
     if task_type not in ["kBinaryClf", "kRegressor", "kMultiClf", "kIsolationForest"]:
         raise TypeError(f"Model to convert is of unsupported type: {task_type}")
     if model_json["num_target"] > 1:
         raise TypeError("Multi-target models are not supported.")
-    if model_json["postprocessor"] == "multiclass_ova":
-        raise TypeError(
-            "Multi-class classification models that use One-Vs-All are not supported."
-        )
     for tree in model_json["trees"]:
         if tree["has_categorical_split"]:
             raise TypeError("Models with categorical features are not supported.")
     num_trees = tl_model.num_tree
     if not num_trees:
         raise TypeError("Model to convert contains no trees.")
+
+    postprocessor = model_json["postprocessor"]
+    num_class = model_json["num_class"][0]
+    num_feature = model_json["num_feature"]
+    scalar_postprocessors = {
+        "kRegressor": ("identity", "exponential", "signed_square"),
+        "kBinaryClf": ("sigmoid", "logarithm_one_plus_exp"),
+        "kMultiClf": ("softmax",),
+    }
+    average_output = model_json["average_tree_output"]
+    if (
+        average_output
+        and model_json["leaf_vector_shape"] == [1, 1]
+        and postprocessor in scalar_postprocessors.get(task_type, ())
+    ):
+        tree_list, has_cover = TreeList.from_treelite_dict(model_json)
+        ensemble = get_scalar_tree_ensemble(
+            tree_list,
+            num_feature,
+            model_json["class_id"],
+            model_json["base_scores"],
+            postprocessor,
+            float(model_json.get("sigmoid_alpha", 1.0)),
+            average_output,
+        )
+        n_classes = (
+            2 if task_type == "kBinaryClf" and ensemble.is_classifier else num_class
+        )
+        return (
+            ensemble,
+            n_classes,
+            num_feature,
+            len(ensemble.models) == 1 and has_cover,
+            1.0,
+        )
+
+    if postprocessor == "multiclass_ova":
+        raise TypeError("One-vs-all classification is not supported.")
 
     # Note: the daal4py module always adds up the scores, but some models
     # might average them instead. In such case, this turns the trees into
@@ -1066,22 +1289,14 @@ def get_gbt_model_from_treelite(
         divide_treelite_leaf_values_by_const(model_json, num_trees)
 
     base_score = model_json["base_scores"]
-    num_class = model_json["num_class"][0]
-    num_feature = model_json["num_feature"]
 
+    leaf_scale = 1.0
     if task_type == "kBinaryClf":
         num_class = 2
+        if model_json["postprocessor"] == "sigmoid":
+            leaf_scale = float(model_json.get("sigmoid_alpha", 1.0))
         if base_score:
-            base_score = list(1 / (1 + np.exp(-np.array(base_score))))
-
-    if num_class > 2:
-        shap_ready = False
-    else:
-        shap_ready = True
-        for tree in model_json["trees"]:
-            if not tree["nodes"][0].get("sum_hess", False):
-                shap_ready = False
-                break
+            base_score = list(1 / (1 + np.exp(-leaf_scale * np.array(base_score))))
 
     # In the case of random forests for classification, it might work
     # by averaging predictions without any link function, whereas
@@ -1129,7 +1344,6 @@ def get_gbt_model_from_treelite(
     if task_type == "kMultiClf" and not looks_like_random_forest:
         num_trees = len(model_json["trees"])
         if (num_trees % num_class) != 0:
-            shap_ready = False
             class_ids, num_trees_per_class = np.unique(
                 model_json["class_id"], return_counts=True
             )
@@ -1168,7 +1382,7 @@ def get_gbt_model_from_treelite(
         else:
             raise TypeError("Model to convert is malformed.")
 
-    tree_list = TreeList.from_treelite_dict(model_json)
+    tree_list, has_cover = TreeList.from_treelite_dict(model_json)
     return (
         get_gbt_model_from_tree_list(
             tree_list,
@@ -1182,10 +1396,12 @@ def get_gbt_model_from_treelite(
             n_features=num_feature,
             n_classes=num_class,
             base_score=base_score,
+            leaf_scale=leaf_scale,
         ),
         num_class,
         num_feature,
-        shap_ready,
+        num_class <= 2 and has_cover,
+        leaf_scale,
     )
 
 
