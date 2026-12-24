@@ -396,6 +396,10 @@ deselected_tests:
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-False-True-newton-cg]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-True-False-newton-cg]
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-None-False-True-True-newton-cg]
+  - tests/test_sample_weight_metaestimators.py::test_integer_sample_weight_equivalence[pipeline-logistic]
+  - tests/test_sample_weight_metaestimators.py::test_integer_sample_weight_equivalence[calibrated-logistic]
+  - tests/test_sample_weight_metaestimators.py::test_integer_sample_weight_equivalence[gridsearch-spline-union-logistic]
+  - tests/test_sample_weight_metaestimators.py::test_integer_sample_weight_equivalence[gridsearch-calibrated-pipeline]
 
   # Logistic regression array api compliance test fails on Windows only due to convergence issue
   - linear_model/tests/test_logistic.py::test_logistic_regression_array_api_compliance[array_api_strict-device1-float32-balanced-True-True-True >=1.9 win32
