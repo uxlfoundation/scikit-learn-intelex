@@ -263,3 +263,30 @@ def test_other_device_fallback():
             if fallback:
                 # verify ``FakeCUDA.to_device`` was used
                 spy.assert_called_once_with("cpu")
+
+
+@pytest.mark.allow_sklearn_fallback
+def test_fallback_log_first_reason(caplog: pytest.LogCaptureFixture) -> None:
+    """Show the first blocker at INFO and keep all blockers at DEBUG.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Records emitted log messages.
+    """
+    from sklearnex._utils import PatchingConditionsChain
+
+    status = PatchingConditionsChain("example.fit")
+    status.and_conditions([(False, "first blocker"), (False, "second blocker")])
+    with caplog.at_level(logging.DEBUG, logger="sklearnex"):
+        status.write_log()
+
+    info = [
+        record.getMessage() for record in caplog.records if record.levelno == logging.INFO
+    ]
+    assert len(info) == 1
+    assert "First failed check: first blocker" in info[0]
+    assert "SKLEARNEX_VERBOSE=DEBUG" in info[0]
+    assert "second blocker" not in info[0]
+    assert "example.fit: patching failed with cause - first blocker" in caplog.messages
+    assert "example.fit: patching failed with cause - second blocker" in caplog.messages
