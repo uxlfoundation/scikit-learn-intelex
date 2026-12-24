@@ -79,6 +79,18 @@ jobs:
     steps:
       - name: Checkout Scikit-learn-intelex
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Read base exclusions for the conformance report
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="$RUNNER_TEMP/base-deselected.yaml"
+          git show "$BASE_SHA:deselected_tests.yaml" > "$base"
+          if ! cmp -s "$base" deselected_tests.yaml; then
+            echo "BASE_DESELECT_FILE=$base" >> "$GITHUB_ENV"
+          fi
       - name: Install Python
         uses: actions/setup-python@v7
         with:
@@ -143,6 +155,8 @@ jobs:
           # oneAPI runtime comes from apt; the pip runtime wheels need --no-deps or they would load a second, potentially mismatched copy
           if [ "${{ steps.set-env.outputs.DPCFLAG }}" == "" ]; then pip install --no-deps dpctl==${{ env.DPCTL_VERSION }} dpnp==${{ env.DPNP_VERSION }}; fi
           pip list
+      - name: Test the conformance runner
+        run: venv/bin/python -m pytest -q .ci/scripts/test_run_sklearn_tests.py
       - name: Sklearnex testing
         run: |
           source venv/bin/activate

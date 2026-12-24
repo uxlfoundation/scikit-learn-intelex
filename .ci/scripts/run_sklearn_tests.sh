@@ -19,11 +19,16 @@
 # 1 - device name (optional)
 
 ci_dir=$( dirname $( dirname $( realpath "${BASH_SOURCE[0]}" ) ) )
-cd $ci_dir
+cd "$ci_dir" || exit 1
 
 # selected tests might be set externally
 # ('all' - special value to run all tests)
-export SELECTED_TESTS=${SELECTED_TESTS:-$(python scripts/select_sklearn_tests.py)}
+SELECTED_TESTS=${SELECTED_TESTS:-$(python scripts/select_sklearn_tests.py)} || exit $?
+if [[ -z "${SELECTED_TESTS//[[:space:]]/}" ]]; then
+    echo "No test selection returned. Use SELECTED_TESTS=all for the full suite." >&2
+    exit 1
+fi
+export SELECTED_TESTS
 
 export DESELECT_FLAGS="--public ${DESELECT_FLAGS}"
 if [ -n "${SKLEARNEX_PREVIEW}" ]; then
@@ -33,7 +38,20 @@ if [ "$1" == "gpu" ]; then
     export DESELECT_FLAGS="--gpu ${DESELECT_FLAGS}"
 fi
 
-export DESELECTED_TESTS=$(python ../.circleci/deselect_tests.py ../deselected_tests.yaml ${DESELECT_FLAGS})
+sklearn_deselection_flags() {
+    if [[ ! -f "$1" ]]; then
+        echo "Missing exclusion file: $1" >&2
+        return 1
+    fi
+    python ../.circleci/deselect_tests.py "$1" ${DESELECT_FLAGS}
+}
+
+DESELECTED_TESTS=$(sklearn_deselection_flags ../deselected_tests.yaml) || exit $?
+export DESELECTED_TESTS
+if [[ -n "$BASE_DESELECT_FILE" ]]; then
+    BASE_DESELECTED_TESTS=$(sklearn_deselection_flags "$BASE_DESELECT_FILE") || exit $?
+    export BASE_DESELECTED_TESTS
+fi
 # manual setting of OCL_ICD_FILENAMES is required in
 # specific MSYS environment with conda packages downloaded from intel channel
 if [[ "$(uname)" =~ "MSYS" ]] && [ -z "${OCL_ICD_FILENAMES}" ] && [ -n "${CONDA_PREFIX}" ]; then
@@ -44,7 +62,7 @@ if [ -n "${OCL_ICD_FILENAMES}" ]; then
 fi
 
 # Show devices listed by dpctl
-if [ -n "$(pip list | grep dpctl)" ]; then
+if python -c 'import importlib.util, sys; sys.exit(importlib.util.find_spec("dpctl") is None)'; then
     python -c "import dpctl; print(dpctl.get_devices())"
 fi
 
