@@ -161,8 +161,7 @@ Limitations
 - When a LightGBM feature uses zero as missing, all splits on that feature must use that policy.
 - Boosted multi-class classifiers support a multinomial logistic objective.
 - Binary CatBoost classifiers require a zero model bias and the default classification threshold of 0.5.
-- Multioutput models are not supported. For direct XGBoost imports, use
-  ``multi_strategy=one_output_per_tree``. Trees with vector-valued leaves are unsupported.
+- Multioutput models are not supported. Direct XGBoost imports require trees with scalar leaves.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models
   from loss functions that involve link functions (e.g. can be calculated for 'RMSE', but not for 'Poisson').
 - Objectives that are not for regression nor classification (e.g. ranking) are not supported.
@@ -179,6 +178,9 @@ the speedups more noticeable in scenarios where predictions are performed for on
 Optimizations are geared towards scenarios with relatively few trees. As the number of trees in the model
 to serve increases, speedups will become less substantial. For models with several thousand trees, there might
 be no acceleration when using ``daal4py`` compared to the original library that created the model.
+
+For multiclass XGBoost models that you plan to import directly, train with
+``multi_strategy=one_output_per_tree`` to produce one tree per class in each boosting round.
 
 Documentation
 -------------
