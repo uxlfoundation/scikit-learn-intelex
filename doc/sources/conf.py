@@ -32,8 +32,9 @@
 import os
 import re
 import sys
+from pathlib import Path
 
-# sys.path.insert(0, os.path.abspath("../"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 # -- Project information -----------------------------------------------------
@@ -71,7 +72,24 @@ extensions = [
     "sphinx_copybutton",
     "sphinx.ext.napoleon",
     "sphinx.ext.intersphinx",
+    "sphinx_llm.txt",
+    "llm_docs",
 ]
+
+llms_txt_enabled = False
+llms_txt_description = (
+    "Extension for scikit-learn (sklearnex) accelerates scikit-learn estimators "
+    "with oneDAL on CPUs and GPUs."
+)
+llms_txt_suffix_mode = "auto"
+llms_txt_nested_enabled = True
+llms_txt_full_build = True
+llms_txt_exclude = ["404"]
+# Reuse the doctrees and notebook assets produced by the HTML build.
+llms_txt_build_parallel = False
+markdown_anchor_sections = True
+markdown_anchor_signatures = True
+sphinx_tabs_valid_builders = ["llms-markdown"]
 
 intersphinx_mapping = {
     "sklearn": ("https://scikit-learn.org/stable/", None),
@@ -120,6 +138,7 @@ exclude_patterns = [
     "Thumbs.db",
     ".DS_Store",
     "usage.rst",
+    "substitutions.rst",
     "patching/*",
     "kaggle/note-about-tps.rst",
 ]

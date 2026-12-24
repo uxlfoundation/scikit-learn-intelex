@@ -30,8 +30,8 @@ To build Extension for scikit-Learn documentation locally:
 
 2. Install the `scikit-learn-intelex` package.
 
-3. [Install the Pandoc executable](https://pandoc.org/installing.html) and
-   verify that `pandoc --version` works:
+3. [Install the Pandoc executable](https://pandoc.org/installing.html) for
+   rendering Jupyter notebooks with nbsphinx and verify that it works:
 
    ```shell
    pandoc --version
@@ -49,8 +49,10 @@ To build Extension for scikit-Learn documentation locally:
 
 6. Run `./build-doc.sh` to build HTML and Markdown in `_build/html`. To build only HTML, pass argument `--no-md`.
 
-The release workflow publishes a `.md` file alongside each `.html` page.
-It can be found via the HTML page's `rel="alternate"` link with type `text/markdown`
-or by replacing `.html` with `.md` in the page URL. Start at
-[`latest/index.md`](https://uxlfoundation.github.io/scikit-learn-intelex/latest/index.md)
-for the documentation contents.
+[Sphinx-LLM](https://github.com/NVIDIA/sphinx-llm) publishes Markdown companions
+at both `.html.md` and `.md` URLs for each page built from source. The HTML
+page's `rel="alternate"` link with type `text/markdown` points to the canonical
+`.html.md` URL. Its `rel="describedby"` link points to the nearest `llms.txt`.
+Each version has a root `llms.txt` and an `llms-full.txt` for bulk reading.
+The [site root index](https://uxlfoundation.github.io/scikit-learn-intelex/llms.txt)
+contains curated links to the latest version.
