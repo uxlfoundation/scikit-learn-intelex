@@ -24,43 +24,39 @@ from warnings import warn
 
 import threadpoolctl
 from joblib import cpu_count
+from sklearn.utils._openmp_helpers import (
+    _openmp_effective_n_threads,
+    _openmp_parallelism_enabled,
+)
 from sklearn.utils._param_validation import validate_parameter_constraints
 
-from daal4py import daalinit as set_n_threads
-from daal4py import num_threads as get_n_threads
+from daal4py import _get__daal_link_version__, daalinit, num_threads
 
+
+class oneDALLibController(threadpoolctl.LibController):
+    user_api = "onedal"
+    internal_api = "onedal"
+
+    filename_prefixes = ("libonedal_thread", "onedal_thread")
+
+    def get_num_threads(self):
+        return num_threads()
+
+    def set_num_threads(self, nthreads):
+        daalinit(nthreads)
+
+    def get_version(self):
+        return _get__daal_link_version__()
+
+
+# may or may not be in sklearn's threadpoolctl depending on load order
+threadpoolctl.register(oneDALLibController)
+
+# Loads onedal_thread on Windows, where onedal_core loads it lazily, before the scan below.
+num_threads()
 # Note: getting controller in global scope of this module is required
 # to avoid overheads by its initialization per each function call
 threadpool_controller = threadpoolctl.ThreadpoolController()
-
-
-def get_suggested_n_threads(n_cpus):
-    """
-    Function to get `n_threads` limit
-    if `n_jobs` is set in upper parallelization context.
-    Usually, limit is equal to `n_logical_cpus` // `n_jobs`.
-    Returns None if limit is not set.
-    """
-
-    # Comment 2025-11-18: as of joblib>=1.5.2, by the point that this section
-    # is reached under a joblib job (e.g. as triggered by sklearn metaestimators)
-    # or under a threadpoolctl context that doesn't specify 'api', limits for
-    # openmp will always be set - in the case of joblib, to the number of threads
-    # divided by the number of parallel jobs, and in the case of threadpoolctl,
-    # to the number that is passed under the context. However, limits for other
-    # components like 'openblas' would be set under some setups but not others
-    # (e.g. if installing SciPy from pip with its bundled openblas, but not if
-    # installing it from conda-forge with MKL as BLAS backend), and might be set
-    # by the user to something that doesn't match with the number of parallel
-    # jobs from joblib - hence this looks at the openmp configuration, even
-    # though openmp is not used by oneDAL.
-    for lib_ctl in threadpool_controller.lib_controllers:
-        if lib_ctl.internal_api == "openmp":
-            n_threads = lib_ctl.get_num_threads()
-            # remove default values equal to n_cpus as uninformative
-            if n_threads is not None and n_threads != n_cpus:
-                return n_threads
-    return None
 
 
 def _run_with_n_jobs(method):
@@ -88,47 +84,42 @@ def _run_with_n_jobs(method):
         # preemptive validation of n_jobs parameter is required
         # because '_run_with_n_jobs' decorator is applied on top of method
         # where validation takes place
-        if hasattr(self, "_parameter_constraints"):
-            validate_parameter_constraints(
-                parameter_constraints={"n_jobs": self._parameter_constraints["n_jobs"]},
-                params={"n_jobs": self.n_jobs},
-                caller_name=self.__class__.__name__,
+        validate_parameter_constraints(
+            parameter_constraints={"n_jobs": self._parameter_constraints["n_jobs"]},
+            params={"n_jobs": self.n_jobs},
+            caller_name=self.__class__.__name__,
+        )
+
+        if self.n_jobs:
+            n_jobs = (
+                self.n_jobs if self.n_jobs > 0 else max(1, cpu_count() + self.n_jobs + 1)
             )
-        # search for specified n_jobs
-        n_jobs = self.n_jobs
-        n_cpus = cpu_count()
-        # receive n_threads limitation from upper parallelism context
-        # using `threadpoolctl.ThreadpoolController`
-        n_threads = get_suggested_n_threads(n_cpus)
-        # get real `n_jobs` number of threads for oneDAL
-        # using sklearn rules and `n_threads` from upper parallelism context
-        if n_jobs is None or n_jobs == 0:
-            if n_threads is None:
-                # default branch with no setting for n_jobs
-                return method(self, *args, **kwargs)
-            else:
-                n_jobs = n_threads
-        elif n_jobs < 0:
-            if n_threads is None:
-                n_jobs = max(1, n_cpus + n_jobs + 1)
-            else:
-                n_jobs = max(1, n_threads + n_jobs + 1)
-        # branch with set n_jobs
-        old_n_threads = get_n_threads()
-        if n_jobs == old_n_threads:
+        elif self.n_jobs == 0:
+            # This is a small variation on joblib's equivalent error
+            raise ValueError("n_jobs == 0 has no meaning")
+        elif (
+            _openmp_parallelism_enabled()
+            and (n_omp := _openmp_effective_n_threads(only_physical_cores=False))
+            < num_threads()
+        ):
+            # joblib limits workers only through env vars like OMP_NUM_THREADS, which TBB ignores.
+            # Follow a lower OpenMP limit, but never raise a count the user set for oneDAL.
+            n_jobs = n_omp
+        else:
             return method(self, *args, **kwargs)
 
-        try:
+        # n_jobs value is attempting to be set
+        if (old_n_threads := num_threads()) != n_jobs:
             logger = logging.getLogger("sklearnex")
             cl = self.__class__
             logger.debug(
                 f"{cl.__module__}.{cl.__name__}.{method.__name__}: "
                 f"setting {n_jobs} threads (previous - {old_n_threads})"
             )
-            set_n_threads(n_jobs)
+            with threadpool_controller.limit(limits=int(n_jobs), user_api="onedal"):
+                return method(self, *args, **kwargs)
+        else:
             return method(self, *args, **kwargs)
-        finally:
-            set_n_threads(old_n_threads)
 
     return n_jobs_wrapper
 
@@ -180,6 +171,8 @@ def control_n_jobs(decorated_methods: list = []):
         if hasattr(original_class, "_parameter_constraints"):
             parameter_constraints = original_class._parameter_constraints
             if "n_jobs" not in parameter_constraints:
+                # n_jobs = 0 is not allowed, but it is handled elsewhere
+                # This definition matches scikit-learn
                 parameter_constraints["n_jobs"] = [Integral, None]
 
         @wraps(original_init)
