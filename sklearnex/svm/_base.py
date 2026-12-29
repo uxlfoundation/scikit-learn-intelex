@@ -21,7 +21,7 @@ import numpy as np
 from scipy import sparse as sp
 from sklearn.base import RegressorMixin, is_classifier
 from sklearn.calibration import CalibratedClassifierCV, _fit_calibrator
-from sklearn.exceptions import NotFittedError
+from sklearn.exceptions import ConvergenceWarning, NotFittedError
 from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import accuracy_score, r2_score
 from sklearn.svm._base import BaseLibSVM as _sklearn_BaseLibSVM
@@ -712,7 +712,9 @@ class BaseSVC(BaseSVM):
             # Comment 2026-02-24: this causes it to fit the model twice.
             # It looks redundant, but is required when using GPU offloading due to
             # needing functionalities from sklearn that are not provided by oneDAL.
-            clf_base.fit(X, y)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=ConvergenceWarning)
+                clf_base.fit(X, y)
 
             # Forced use of FrozenEstimator starting in sklearn 1.6
             clf_base = FrozenEstimator(clf_base)
@@ -777,6 +779,19 @@ class BaseSVC(BaseSVM):
             self.n_iter_ = xp.reshape(self._onedal_estimator.n_iter_, (-1,))
         else:
             self.n_iter_ = xp.full((length,), self._onedal_estimator.n_iter_)
+        if getattr(self._onedal_estimator, "valid_n_iter", False):
+            max_iter = int(self.max_iter)
+            if max_iter == -1:
+                # This is hard-coded in the onedal wrapper. SHould be modified
+                # here if that logic is changed.
+                max_iter = 10000
+            if max_iter > 0 and xp.max(self.n_iter_) >= max_iter:
+                warnings.warn(
+                    "Solver terminated early (max_iter=%i)."
+                    "  Consider pre-processing your data with"
+                    " StandardScaler or MinMaxScaler." % max_iter,
+                    ConvergenceWarning,
+                )
 
     def _onedal_predict(self, X, queue=None, method_name="predict"):
 
@@ -1057,6 +1072,19 @@ class BaseSVR(BaseSVM):
             self.n_iter_ = int(xp.reshape(self._onedal_estimator.n_iter_, (-1,))[0])
         else:
             self.n_iter_ = self._onedal_estimator.n_iter_
+        if getattr(self._onedal_estimator, "valid_n_iter", False):
+            max_iter = int(self.max_iter)
+            if max_iter == -1:
+                # This is hard-coded in the onedal wrapper. SHould be modified
+                # here if that logic is changed.
+                max_iter = 10000
+            if max_iter > 0 and self.n_iter_ >= max_iter:
+                warnings.warn(
+                    "Solver terminated early (max_iter=%i)."
+                    "  Consider pre-processing your data with"
+                    " StandardScaler or MinMaxScaler." % max_iter,
+                    ConvergenceWarning,
+                )
 
     def _onedal_score(self, X, y, sample_weight=None, queue=None):
         return r2_score(
