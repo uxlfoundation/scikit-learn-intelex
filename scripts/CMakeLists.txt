@@ -14,7 +14,8 @@
 # limitations under the License.
 #===============================================================================
 
-cmake_minimum_required(VERSION 3.13 FATAL_ERROR)
+# FindPython added the Development.Module component in CMake 3.18.
+cmake_minimum_required(VERSION 3.18 FATAL_ERROR)
 
 project("oneDAL python interface"
     LANGUAGES CXX
@@ -83,8 +84,6 @@ message(STATUS "${CMAKE_CURRENT_SOURCE_DIR}")
 # find_package(oneDAL REQUIRED)
 message(STATUS "oneDAL_INCLUDE_DIRS:" ${oneDAL_INCLUDE_DIRS})
 message(STATUS "oneDAL_LIBRARY_DIR:" ${oneDAL_LIBRARY_DIR})
-message(STATUS "PYTHON_INCLUDE_DIR:" ${PYTHON_INCLUDE_DIR})
-message(STATUS "PYTHON_LIBRARY_DIR:" ${PYTHON_LIBRARY_DIR})
 message(STATUS "NUMPY_INCLUDE_DIRS:" ${NUMPY_INCLUDE_DIRS})
 
 if(IFACE STREQUAL "dpc")
@@ -106,34 +105,36 @@ endif()
 
 message(STATUS "oneDAL_USE_PARAMETERS_LIB:" ${oneDAL_USE_PARAMETERS_LIB})
 
-option(SKLEARNEX_FREE_THREADING "Build for a free-threaded Python ABI" OFF)
-message(STATUS "SKLEARNEX_FREE_THREADING:" ${SKLEARNEX_FREE_THREADING})
-if(SKLEARNEX_FREE_THREADING)
-    if(CMAKE_VERSION VERSION_LESS 3.18)
-        message(FATAL_ERROR
-            "Free-threaded Python builds require CMake 3.18 or newer"
-        )
+# Use FindPython instead of pybind11's deprecated FindPythonLibsNew path (CMP0148).
+set(PYBIND11_FINDPYTHON ON)
+if(WIN32 AND SKLEARNEX_PYTHON_FREE_THREADED)
+    # 3.30.3 also adds Py_GIL_DISABLED to Python::Module when linking pythonXYt.lib.
+    if(CMAKE_VERSION VERSION_LESS 3.30.3)
+        message(FATAL_ERROR "Free-threaded Python builds on Windows require CMake 3.30.3 or newer.")
     endif()
-    set(PYBIND11_FINDPYTHON ON)
-    # Python_EXECUTABLE and Python_ROOT_DIR are supplied by build_backend.py.
-    # FindPython treats them as hints, not requirements, and its own search
-    # prefers a system interpreter over the venv one driving the build - so on a
-    # host with both cp312 and cp314t installed it can still pick the wrong one.
-    # The SOABI check below is what actually makes this fatal rather than
-    # silently producing an unimportable extension.
-    find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
-    if(DEFINED EXPECTED_PYTHON_SOABI AND EXPECTED_PYTHON_SOABI AND NOT Python_SOABI STREQUAL EXPECTED_PYTHON_SOABI)
-        message(FATAL_ERROR
-            "CMake selected Python ${Python_EXECUTABLE} with SOABI ${Python_SOABI}, "
-            "but the build was invoked from an interpreter with SOABI ${EXPECTED_PYTHON_SOABI}. "
-            "The resulting extension would not be importable."
-        )
+    # The fourth ABI flag selects free-threaded CPython, including its import library.
+    set(Python_FIND_ABI ANY ANY ANY ON)
+endif()
+find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+# Some interpreters, including CPython 3.12 on Windows, do not report a SOABI.
+if(EXPECTED_PYTHON_SOABI AND NOT Python_SOABI STREQUAL EXPECTED_PYTHON_SOABI)
+    message(FATAL_ERROR
+        "CMake selected Python ${Python_EXECUTABLE} with SOABI ${Python_SOABI}, "
+        "but the build was invoked from an interpreter with SOABI ${EXPECTED_PYTHON_SOABI}. "
+        "The resulting extension would not be importable."
+    )
+endif()
+message(STATUS "Python_EXECUTABLE:" ${Python_EXECUTABLE})
+message(STATUS "Python_SOABI:" ${Python_SOABI})
+find_package(pybind11 2.13 REQUIRED)
+
+if(WIN32 AND NOT PYTHON_IS_DEBUG)
+    # --debug adds symbols and assertions without changing the interpreter ABI.
+    # A release Python installation may also ship its optional debug library.
+    get_target_property(python_module_configs Python::Module IMPORTED_CONFIGURATIONS)
+    if("RELEASE" IN_LIST python_module_configs)
+        set_property(TARGET Python::Module PROPERTY MAP_IMPORTED_CONFIG_DEBUG RELEASE)
     endif()
-    message(STATUS "Python_EXECUTABLE:" ${Python_EXECUTABLE})
-    message(STATUS "Python_SOABI:" ${Python_SOABI})
-    find_package(pybind11 2.13 REQUIRED)
-else()
-    find_package(pybind11 REQUIRED)
 endif()
 
 if(IFACE STREQUAL "host")
@@ -265,7 +266,6 @@ pybind11_add_module(${TARGET} ${sources})
 
 set(EXTERNAL_INCLUDE_DIRECTORIES
     ${PYTHON_ONEDAL}../
-    ${PYTHON_INCLUDE_DIR}
     ${NUMPY_INCLUDE_DIRS}
 )
 
@@ -281,7 +281,9 @@ else()
 list(APPEND ONEDAL_SYSTEM_INCLUDE_DIRECTORIES ${oneDAL_INCLUDE_DIRS}/dal)
 endif()
 
-set(EXTERNAL_LINK_DIRECTORIES ${PYTHON_LIBRARY_DIR} ${oneDAL_LIBRARY_DIR})
+# Python headers and, on Windows, the import library come from Python::Module,
+# which pybind11_add_module links.
+set(EXTERNAL_LINK_DIRECTORIES ${oneDAL_LIBRARY_DIR})
 set(EXTERNAL_LINK_LIBRARIES ${ONEDAL_LIBRARIES})
 
 if(IFACE_IS_SPMD_DPC)

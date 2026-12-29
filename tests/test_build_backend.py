@@ -27,6 +27,8 @@ from its cause. Those are what this file pins down.
 
 import importlib.util
 import re
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -196,3 +198,95 @@ def test_windows_library_names_match_cmake():
 def test_unsupported_backend_is_rejected():
     with pytest.raises(ValueError, match="Unsupported oneDAL backend"):
         get_onedal_libraries("host_dpc", MAJOR_VERSION)
+
+
+@pytest.fixture
+def cmake_calls(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setitem(
+        sys.modules,
+        "pybind11",
+        types.SimpleNamespace(get_cmake_dir=lambda: str(tmp_path)),
+    )
+    monkeypatch.setenv("DALROOT", str(tmp_path))
+    monkeypatch.setattr(
+        build_backend, "_get_onedal_library_dir", lambda *a, **k: str(tmp_path)
+    )
+    monkeypatch.setattr(
+        build_backend.subprocess, "check_call", lambda args, **k: calls.append(args)
+    )
+    return calls
+
+
+@pytest.fixture
+def python_config(monkeypatch):
+    get_config_var = build_backend.get_config_var
+    overrides = {}
+
+    def get_test_config_var(name):
+        return overrides[name] if name in overrides else get_config_var(name)
+
+    monkeypatch.setattr(build_backend, "get_config_var", get_test_config_var)
+    return overrides
+
+
+@pytest.mark.parametrize("prefix_layout", ["single", "split"])
+@pytest.mark.parametrize(
+    "soabi,gil_disabled",
+    [("cpython-313-test", 0), ("cpython-313t-test", 1), (None, None)],
+)
+def test_cmake_is_pointed_at_the_running_interpreter(
+    monkeypatch, tmp_path, cmake_calls, python_config, prefix_layout, soabi, gil_disabled
+):
+    # Only the build driver's view of Python changes. The paths are synthetic,
+    # and the subprocess is intercepted before any configuration runs.
+    prefix = str(tmp_path / "python")
+    base_prefix = str(tmp_path / "base") if prefix_layout == "split" else prefix
+    executable = str(tmp_path / "python-executable")
+    monkeypatch.setattr(
+        build_backend,
+        "sys",
+        types.SimpleNamespace(
+            executable=executable, prefix=prefix, base_prefix=base_prefix
+        ),
+    )
+    python_config.update(SOABI=soabi, Py_GIL_DISABLED=gil_disabled)
+
+    build_backend.custom_build_cmake_clib("host", is_lin=True)
+
+    configure = cmake_calls[0]
+    assert f"-DPython_EXECUTABLE={executable}" in configure
+    expected_roots = f"{prefix};{base_prefix}" if prefix_layout == "split" else prefix
+    assert f"-DPython_ROOT_DIR={expected_roots}" in configure
+    assert f"-DEXPECTED_PYTHON_SOABI={soabi or ''}" in configure
+    expected_free_threaded = "ON" if gil_disabled else "OFF"
+    assert f"-DSKLEARNEX_PYTHON_FREE_THREADED={expected_free_threaded}" in configure
+
+
+@pytest.mark.parametrize("changed_setting", ["executable", "SOABI"])
+def test_cmake_build_directory_is_specific_to_python(
+    monkeypatch, tmp_path, cmake_calls, python_config, changed_setting
+):
+    interpreter = types.SimpleNamespace(
+        executable=str(tmp_path / "python"),
+        prefix=str(tmp_path),
+        base_prefix=str(tmp_path),
+    )
+    python_config["SOABI"] = "cpython-313-test"
+    monkeypatch.setattr(build_backend, "sys", interpreter)
+
+    build_backend.custom_build_cmake_clib("host")
+    build_backend.custom_build_cmake_clib("host")
+    if changed_setting == "executable":
+        interpreter.executable = str(tmp_path / "other-python")
+    else:
+        python_config["SOABI"] = "cpython-313t-test"
+    build_backend.custom_build_cmake_clib("host")
+
+    first, second, third = [
+        next(arg[2:] for arg in configure if arg.startswith("-B"))
+        for configure in cmake_calls[::3]
+    ]
+    assert first == second
+    assert first != third
+    assert cmake_calls[-2][2] == cmake_calls[-1][2] == third
