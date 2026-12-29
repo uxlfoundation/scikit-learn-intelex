@@ -24,6 +24,7 @@ from onedal.tests.utils._dataframes_support import (
 )
 from sklearnex import config_context
 from sklearnex.tests.utils.spmd import (
+    _assert_spmd_classes_equal,
     _generate_classification_data,
     _generate_regression_data,
     _get_local_tensor,
@@ -163,6 +164,48 @@ def test_rfcls_spmd_synthetic(
 
     pytest.skip("SPMD and batch random forest results not aligned")
     _spmd_assert_allclose(spmd_result, batch_result)
+
+
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
+)
+@pytest.mark.parametrize("array_api_dispatch", [False, True])
+@pytest.mark.mpi
+def test_rfcls_spmd_partial_classes(dataframe, queue, array_api_dispatch):
+    from sklearnex.spmd.ensemble import (
+        RandomForestClassifier as RandomForestClassifier_SPMD,
+    )
+
+    y_train = np.repeat([3, 7, 7, 11], 6)
+    X_train = np.arange(2 * y_train.shape[0], dtype=np.float64).reshape(-1, 2)
+    X_test = X_train[::3]
+
+    local_dpt_X_train = _convert_to_dataframe(
+        _get_local_tensor(X_train), sycl_queue=queue, target_df=dataframe
+    )
+    local_dpt_y_train = _convert_to_dataframe(
+        _get_local_tensor(y_train), sycl_queue=queue, target_df=dataframe
+    )
+    local_dpt_X_test = _convert_to_dataframe(
+        _get_local_tensor(X_test), sycl_queue=queue, target_df=dataframe
+    )
+
+    # Fully grown trees without bootstrap fit the separable training points exactly
+    spmd_model = RandomForestClassifier_SPMD(
+        n_estimators=10, bootstrap=False, random_state=0
+    )
+    with config_context(array_api_dispatch=array_api_dispatch):
+        spmd_model.fit(local_dpt_X_train, local_dpt_y_train)
+        spmd_result = spmd_model.predict(local_dpt_X_test)
+
+    _assert_spmd_classes_equal(spmd_model.classes_, np.array([3, 7, 11]))
+    assert spmd_model.n_classes_ == 3
+    _spmd_assert_allclose(spmd_result, y_train[::3])
 
 
 @pytest.mark.skipif(

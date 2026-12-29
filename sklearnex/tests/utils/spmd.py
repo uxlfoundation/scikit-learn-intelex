@@ -15,7 +15,7 @@
 # ==============================================================================
 
 import numpy as np
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.datasets import make_blobs, make_classification, make_regression
 from sklearn.model_selection import train_test_split
 
@@ -135,6 +135,20 @@ def _spmd_assert_allclose(spmd_result, batch_result, **kwargs):
     local_batch_result = _get_local_tensor(batch_result)
 
     assert_allclose(_as_numpy(spmd_result), _as_numpy(local_batch_result), **kwargs)
+
+
+def _assert_spmd_classes_equal(classes, expected):
+    """Checks that every rank holds the same expected classes.
+
+    Args:
+        classes (numpy or dpnp array): The classes_ attribute fitted on the rank the function is called from
+        expected (numpy array): The sorted union of the labels across all ranks
+
+    Raises:
+        AssertionError: If the classes of any rank differ from expected.
+    """
+    for rank_classes in MPI.COMM_WORLD.allgather(_as_numpy(classes)):
+        assert_array_equal(rank_classes, expected)
 
 
 def _assert_unordered_allclose(spmd_result, batch_result, localize=False, **kwargs):

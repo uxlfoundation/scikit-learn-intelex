@@ -26,6 +26,7 @@ from onedal.tests.utils._dataframes_support import (
 )
 from sklearnex import config_context
 from sklearnex.tests.utils.spmd import (
+    _assert_spmd_classes_equal,
     _generate_classification_data,
     _get_local_tensor,
     _mpi_libs_and_gpu_available,
@@ -109,6 +110,53 @@ def test_logistic_spmd_gold(dataframe, queue):
     batch_result = batch_model.predict(dpt_X_test)
 
     _spmd_assert_allclose(spmd_result, _as_numpy(batch_result))
+
+
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
+)
+@pytest.mark.mpi
+def test_logistic_spmd_disjoint_classes(dataframe, queue):
+    from sklearnex.linear_model import LogisticRegression as LogisticRegression_Batch
+    from sklearnex.spmd.linear_model import LogisticRegression as LogisticRegression_SPMD
+
+    y_train = np.repeat([2, 5], 12)
+    X_train = np.arange(2 * y_train.shape[0], dtype=np.float64).reshape(-1, 2)
+
+    # Test points are kept away from the decision boundary
+    X_test = X_train[[0, 2, 4, 6, 17, 19, 21, 23]]
+
+    local_dpt_X_train = _convert_to_dataframe(
+        _get_local_tensor(X_train), sycl_queue=queue, target_df=dataframe
+    )
+    local_dpt_y_train = _convert_to_dataframe(
+        _get_local_tensor(y_train), sycl_queue=queue, target_df=dataframe
+    )
+    local_dpt_X_test = _convert_to_dataframe(
+        _get_local_tensor(X_test), sycl_queue=queue, target_df=dataframe
+    )
+    dpt_X_train = _convert_to_dataframe(X_train, sycl_queue=queue, target_df=dataframe)
+    dpt_y_train = _convert_to_dataframe(y_train, sycl_queue=queue, target_df=dataframe)
+    dpt_X_test = _convert_to_dataframe(X_test, sycl_queue=queue, target_df=dataframe)
+
+    spmd_model = LogisticRegression_SPMD(random_state=0, solver="newton-cg").fit(
+        local_dpt_X_train, local_dpt_y_train
+    )
+    batch_model = LogisticRegression_Batch(random_state=0, solver="newton-cg").fit(
+        dpt_X_train, dpt_y_train
+    )
+
+    _assert_spmd_classes_equal(spmd_model.classes_, np.array([2, 5]))
+    assert_allclose_numpy(spmd_model.coef_, batch_model.coef_, rtol=1e-2)
+    _spmd_assert_allclose(
+        spmd_model.predict(local_dpt_X_test),
+        _as_numpy(batch_model.predict(dpt_X_test)),
+    )
 
 
 # parametrize max_iter, C, tol

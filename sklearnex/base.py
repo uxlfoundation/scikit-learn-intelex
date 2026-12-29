@@ -15,9 +15,11 @@
 # ===============================================================================
 
 from dataclasses import dataclass, fields
+from typing import Any
 
 from sklearn.base import BaseEstimator
 from sklearn.utils import Tags as _sklearn_Tags
+from sklearn.utils._array_api import get_namespace
 
 
 @dataclass
@@ -56,6 +58,50 @@ class oneDALEstimator:
         # to set `onedal_array_api` to True to signify gpu zero-copy support
         # and maintenance is smaller because of underlying sklearn infrastructure
         return _to_onedal_tags(super().__sklearn_tags__())
+
+    def _sync_classes(self, classes: Any, y_encoded: Any = None) -> tuple[Any, Any]:
+        """Reconcile locally found classes with the classes seen by other processes.
+
+        Classifiers pass their locally derived ``classes_`` through this hook so
+        that distributed (SPMD) subclasses can replace them with the global
+        classes. Non-distributed estimators return the inputs unchanged.
+
+        Parameters
+        ----------
+        classes : array-like of shape (n_classes,)
+            Sorted unique labels of the local ``y``.
+
+        y_encoded : array-like or None, default=None
+            Local ``y`` encoded as indices into ``classes``.
+
+        Returns
+        -------
+        classes : array-like of shape (n_classes,)
+            Classes to use for the estimator.
+
+        y_encoded : array-like or None
+            ``y_encoded`` re-encoded against the returned ``classes``.
+        """
+        return classes, y_encoded
+
+    def _get_classes(self, y: Any) -> Any:
+        """Find the sorted unique labels of ``y``, across all processes in SPMD.
+
+        Parameters
+        ----------
+        y : array-like of shape (n_samples,)
+            Local target values.
+
+        Returns
+        -------
+        classes : array of shape (n_classes,)
+            Sorted unique labels, in the namespace of ``y``.
+        """
+        xp, is_array_api_compliant = get_namespace(y)
+        classes = (
+            xp.unique_values(y) if is_array_api_compliant else xp.unique(xp.asarray(y))
+        )
+        return self._sync_classes(classes)[0]
 
     @property
     def _doc_link_module(self) -> str:

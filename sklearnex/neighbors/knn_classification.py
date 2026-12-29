@@ -255,6 +255,7 @@ class KNeighborsClassifier(KNeighborsDispatchingBase, _sklearn_KNeighborsClassif
                 classes_k, inverse_k = xp.unique_inverse(y[:, k])
             else:
                 classes_k, inverse_k = xp.unique(y[:, k], return_inverse=True)
+            classes_k, inverse_k = self._sync_classes(classes_k, inverse_k)
             self.classes_[k] = classes_k
             self._y[:, k] = xp.asarray(inverse_k, dtype=xp.int64)
 

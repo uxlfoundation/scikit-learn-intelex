@@ -20,6 +20,7 @@ from onedal.spmd.ensemble import RandomForestRegressor as onedal_RandomForestReg
 
 from ...ensemble import RandomForestClassifier as RandomForestClassifier_Batch
 from ...ensemble import RandomForestRegressor as RandomForestRegressor_Batch
+from .._global_classes import GlobalClassesMixin
 
 
 def local_trees_wrapper(factor_cls, local_trees_mode):
@@ -31,7 +32,7 @@ def local_trees_wrapper(factor_cls, local_trees_mode):
     return WrappedFactory
 
 
-class RandomForestClassifier(RandomForestClassifier_Batch):
+class RandomForestClassifier(GlobalClassesMixin, RandomForestClassifier_Batch):
     __doc__ = RandomForestClassifier_Batch.__doc__
     _onedal_factory_cls = onedal_RandomForestClassifier
 

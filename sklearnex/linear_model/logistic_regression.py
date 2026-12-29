@@ -318,13 +318,14 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
         assert method_name == "fit"
         assert len(data) == 3
         X, y, sample_weight = data
-        xp_y, is_array_api_compliant_y = get_namespace(y)
         class_name = self.__class__.__name__
         patching_status = PatchingConditionsChain(
             f"sklearn.linear_model.{class_name}.fit"
         )
 
         target_type = type_of_target(y, input_name="y")
+        # NOTE: counted over all ranks in SPMD so every rank takes the same branch
+        n_classes = self._get_classes(y).shape[0]
         patching_status.and_conditions(
             [
                 (
@@ -354,15 +355,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
                     target_type == "binary",
                     "Only binary classification is supported",
                 ),
-                (
-                    (
-                        xp_y.unique_values(y)
-                        if is_array_api_compliant_y
-                        else xp_y.unique(xp_y.asarray(y))
-                    ).shape[0]
-                    == 2,
-                    "Number of classes must be equal to 2.",
-                ),
+                (n_classes == 2, "Number of classes must be equal to 2."),
             ]
         )
 
@@ -497,7 +490,6 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
                     FutureWarning,
                 )
         xp, is_array_api = get_namespace(X)
-        xp_y, is_array_api_compliant_y = get_namespace(y)
 
         X, y = validate_data(
             self,
@@ -508,11 +500,7 @@ class LogisticRegression(oneDALEstimator, _sklearn_LogisticRegression):
             dtype=[xp.float64, xp.float32],
         )
 
-        self.classes_ = (
-            xp_y.unique_values(y)
-            if is_array_api_compliant_y
-            else xp_y.unique(xp_y.asarray(y))
-        )
+        self.classes_ = self._get_classes(y)
 
         # Only binary labels are supported, we don't need to use LabelEncoder
         if is_array_api:

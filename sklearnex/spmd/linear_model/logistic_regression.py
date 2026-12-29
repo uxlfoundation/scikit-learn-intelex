@@ -17,9 +17,10 @@
 from onedal.spmd.linear_model import LogisticRegression as onedal_LogisticRegression
 
 from ...linear_model import LogisticRegression as LogisticRegression_Batch
+from .._global_classes import GlobalClassesMixin
 
 
-class LogisticRegression(LogisticRegression_Batch):
+class LogisticRegression(GlobalClassesMixin, LogisticRegression_Batch):
     __doc__ = LogisticRegression_Batch.__doc__
     _onedal_LogisticRegression = staticmethod(onedal_LogisticRegression)
 
