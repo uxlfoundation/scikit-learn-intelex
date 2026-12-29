@@ -65,12 +65,14 @@ def get_patch_map_core(preview: bool = False) -> PatchMap:
         from sklearn.linear_model import ElasticNet as ElasticNet_sklearn
         from sklearn.linear_model import Lasso as Lasso_sklearn
         from sklearn.preprocessing import MaxAbsScaler as MaxAbsScaler_sklearn
+        from sklearn.preprocessing import StandardScaler as StandardScaler_sklearn
 
         # Preview classes for patching
         from .preview.decomposition import IncrementalPCA as IncrementalPCA_sklearnex
         from .preview.linear_model import ElasticNet as ElasticNet_sklearnex
         from .preview.linear_model import Lasso as Lasso_sklearnex
         from .preview.preprocessing import MaxAbsScaler as MaxAbsScaler_sklearnex
+        from .preview.preprocessing import StandardScaler as StandardScaler_sklearnex
 
         # Since the state of the lru_cache without preview cannot be
         # guaranteed to not have already enabled sklearnex algorithms
@@ -101,6 +103,12 @@ def get_patch_map_core(preview: bool = False) -> PatchMap:
                 "MaxAbsScaler",
                 MaxAbsScaler_sklearnex,
                 MaxAbsScaler_sklearn,
+            ),
+            "sklearn.preprocessing.StandardScaler": (
+                preprocessing_module,
+                "StandardScaler",
+                StandardScaler_sklearnex,
+                StandardScaler_sklearn,
             ),
         }
         import sklearn.linear_model as linear_model_module
