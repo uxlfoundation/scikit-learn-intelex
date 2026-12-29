@@ -22,7 +22,8 @@ from onedal.spmd.linear_model import (
 from ...linear_model import (
     IncrementalLinearRegression as base_IncrementalLinearRegression,
 )
+from .._base import SPMDEstimator
 
 
-class IncrementalLinearRegression(base_IncrementalLinearRegression):
+class IncrementalLinearRegression(SPMDEstimator, base_IncrementalLinearRegression):
     _onedal_incremental_linear = staticmethod(onedalSPMD_IncrementalLinearRegression)

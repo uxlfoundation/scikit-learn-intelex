@@ -17,7 +17,8 @@
 from onedal.spmd.decomposition import IncrementalPCA as onedalSPMD_IncrementalPCA
 
 from ...preview.decomposition import IncrementalPCA as base_IncrementalPCA
+from .._base import SPMDEstimator
 
 
-class IncrementalPCA(base_IncrementalPCA):
+class IncrementalPCA(SPMDEstimator, base_IncrementalPCA):
     _onedal_incremental_pca = staticmethod(onedalSPMD_IncrementalPCA)

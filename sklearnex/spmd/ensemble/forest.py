@@ -20,6 +20,7 @@ from onedal.spmd.ensemble import RandomForestRegressor as onedal_RandomForestReg
 
 from ...ensemble import RandomForestClassifier as RandomForestClassifier_Batch
 from ...ensemble import RandomForestRegressor as RandomForestRegressor_Batch
+from .._base import SPMDEstimator
 
 
 def local_trees_wrapper(factor_cls, local_trees_mode):
@@ -31,7 +32,7 @@ def local_trees_wrapper(factor_cls, local_trees_mode):
     return WrappedFactory
 
 
-class RandomForestClassifier(RandomForestClassifier_Batch):
+class RandomForestClassifier(SPMDEstimator, RandomForestClassifier_Batch):
     __doc__ = RandomForestClassifier_Batch.__doc__
     _onedal_factory_cls = onedal_RandomForestClassifier
 
@@ -150,17 +151,6 @@ class RandomForestClassifier(RandomForestClassifier_Batch):
                 min_bin_size=min_bin_size,
             )
 
-    def _onedal_cpu_supported(self, method_name, *data):
-        # TODO:
-        # check which methods supported SPMD interface on CPU.
-        ready = super()._onedal_cpu_supported(method_name, *data)
-        if not ready:
-            raise RuntimeError(
-                f"Method {method_name} in {self.__class__.__name__} "
-                "is not supported with given inputs."
-            )
-        return ready
-
     def _onedal_gpu_supported(self, method_name, *data):
         ready = super()._onedal_gpu_supported(method_name, *data)
         if not ready:
@@ -171,7 +161,7 @@ class RandomForestClassifier(RandomForestClassifier_Batch):
         return ready
 
 
-class RandomForestRegressor(RandomForestRegressor_Batch):
+class RandomForestRegressor(SPMDEstimator, RandomForestRegressor_Batch):
     __doc__ = RandomForestRegressor_Batch.__doc__
     _onedal_factory_cls = onedal_RandomForestRegressor
 
@@ -285,17 +275,6 @@ class RandomForestRegressor(RandomForestRegressor_Batch):
                 max_bins=max_bins,
                 min_bin_size=min_bin_size,
             )
-
-    def _onedal_cpu_supported(self, method_name, *data):
-        # TODO:
-        # check which methods supported SPMD interface on CPU.
-        ready = super()._onedal_cpu_supported(method_name, *data)
-        if not ready:
-            raise RuntimeError(
-                f"Method {method_name} in {self.__class__.__name__} "
-                "is not supported with given inputs."
-            )
-        return ready
 
     def _onedal_gpu_supported(self, method_name, *data):
         ready = super()._onedal_gpu_supported(method_name, *data)

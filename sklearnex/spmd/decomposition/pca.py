@@ -17,7 +17,8 @@
 from onedal.spmd.decomposition import PCA as onedal_PCA
 
 from ...decomposition import PCA as base_PCA
+from .._base import SPMDEstimator
 
 
-class PCA(base_PCA):
+class PCA(SPMDEstimator, base_PCA):
     _onedal_PCA = staticmethod(onedal_PCA)

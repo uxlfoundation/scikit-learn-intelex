@@ -17,8 +17,9 @@
 from onedal.spmd.linear_model import LinearRegression as onedal_LinearRegression
 
 from ...linear_model import LinearRegression as LinearRegression_Batch
+from .._base import SPMDEstimator
 
 
-class LinearRegression(LinearRegression_Batch):
+class LinearRegression(SPMDEstimator, LinearRegression_Batch):
     __doc__ = LinearRegression_Batch.__doc__
     _onedal_LinearRegression = staticmethod(onedal_LinearRegression)
