@@ -176,6 +176,18 @@ jobs:
           export SKLEARNEX_PREVIEW='YES'
           bash .ci/scripts/run_sklearn_tests.sh $CPU
 
+  sklearn_lnx_status:
+    name: Linux sklearn conformance
+    needs: sklearn_lnx
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Require the Linux matrix to pass
+        env:
+          MATRIX_RESULT: ${{ needs.sklearn_lnx.result }}
+        run: test "$MATRIX_RESULT" = success
+
   sklearn_win:
     needs: onedal_nightly
     strategy:
