@@ -427,7 +427,12 @@ def get_patch_names() -> list[str]:
 def do_patch(name: str, map: PatchMap) -> None:
     descriptor = map.get(name)
     if descriptor is None:
-        raise ValueError("Has no patch for: " + name)
+        matches = [key for key in map if key.rsplit(".", 1)[-1] == name]
+        suggestion = f" Did you mean {matches[0]!r}?" if len(matches) == 1 else ""
+        raise ValueError(
+            f"Has no patch for: {name}.{suggestion} "
+            "Use sklearnex.get_patch_names() to list valid names."
+        )
     which, what, replacer, _ = descriptor
     setattr(which, what, replacer)
 
