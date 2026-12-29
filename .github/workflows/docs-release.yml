@@ -97,9 +97,9 @@ jobs:
         cd doc
         ./build-doc.sh --gh-pages
 
-        # A manually selected tag may predate the exporter.
+        # Keep the HTML-to-Markdown fallback for tags that predate either exporter.
         html_dir="_build/scikit-learn-intelex/$SHORT_DOC_VERSION"
-        if [[ ! -f "$html_dir/index.md" ]]; then
+        if [[ ! -f "$html_dir/index.html.md" && ! -f "$html_dir/index.md" ]]; then
           markdown_dir=$(mktemp -d "$RUNNER_TEMP/markdown-docs.XXXXXXXX")
           cp -a "$html_dir/." "$markdown_dir/"
           if git show "$GITHUB_SHA:doc/export_markdown.py" > "$RUNNER_TEMP/export_markdown.py" &&
@@ -126,14 +126,18 @@ jobs:
         git show "$GITHUB_SHA:doc/llms.txt" > "$llms_txt"
         prefix="https://uxlfoundation.github.io/scikit-learn-intelex/latest/"
         for page in $(grep -oE "${prefix}[^)#]+\.html" "$llms_txt" | sed "s|^${prefix}||" | sort -u); do
-          markdown="${page%.html}.md"
-          if [[ -f "$TEMP_DOC_FOLDER/latest/$markdown" ]]; then
-            sed -i "s|${prefix}${page}|${prefix}${markdown}|g" "$llms_txt"
+          if [[ -f "$TEMP_DOC_FOLDER/latest/$page.md" ]]; then
+            sed -i "s|${prefix}${page}|${prefix}${page}.md|g" "$llms_txt"
+          elif [[ -f "$TEMP_DOC_FOLDER/latest/${page%.html}.md" ]]; then
+            sed -i "s|${prefix}${page}|${prefix}${page%.html}.md|g" "$llms_txt"
           elif [[ ! -f "$TEMP_DOC_FOLDER/latest/$page" ]]; then
             sed -i "\|${prefix}${page}|d" "$llms_txt"
             echo "::warning::Dropped latest/$page from llms.txt; this release does not contain it."
           fi
         done
+        if [[ -f "$TEMP_DOC_FOLDER/latest/llms-full.txt" ]]; then
+          printf '\n- [Full documentation in one file](%sllms-full.txt)\n' "$prefix" >> "$llms_txt"
+        fi
         cp "$llms_txt" "$TEMP_DOC_FOLDER/llms.txt"
 
     - name: Upload artifact for GitHub Pages
