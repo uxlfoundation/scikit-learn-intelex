@@ -155,7 +155,7 @@ def poly_kernel(X, Y=None, gamma=1.0, coef0=0.0, degree=3, queue=None):
 def sigmoid_kernel(X, Y=None, gamma=1.0, coef0=0.0, queue=None):
     """Compute the sigmoid kernel between X and Y.
 
-        :math:`K(x, y) = \\text{tanh}(\\gamma \\mathbf{x}^T \\mathbf{y}) + \\text{coef}_0)`
+    K(x, y) = tanh(gamma * dot(x, y^T) + coef0)
     for each pair of rows x in X and y in Y.
 
     Parameters
@@ -179,9 +179,12 @@ def sigmoid_kernel(X, Y=None, gamma=1.0, coef0=0.0, queue=None):
     Returns
     -------
     kernel_matrix : ndarray of shape (n_samples_X, n_samples_Y)
-        Sigmoid kernel between two arrays.
+        The sigmoid kernel.
     """
 
     return _compute_kernel(
-        {"method": "dense", "scale": gamma, "shift": coef0}, backend.sigmoid_kernel, X, Y
+        {"method": "dense", "scale": gamma, "shift": coef0},
+        backend.sigmoid_kernel,
+        X,
+        Y,
     )
