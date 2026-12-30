@@ -95,7 +95,13 @@ def daal_check_version(
     return False
 
 
-def _package_check_version(version_to_check, available_version):
+def _package_check_version(version_to_check, available_version, strict=False):
+    # By default, pre-releases count as their final release ("1.11.dev0" passes
+    # a "1.11" check), so gates for newly added features hold on nightly builds.
+    # With strict=True the full version is compared instead, for gates on
+    # removals that a pre-release may not include yet.
+    if strict:
+        return bool(Version(available_version) >= Version(version_to_check))
     if hasattr(Version(version_to_check), "base_version"):
         base_package_version = Version(available_version).base_version
         res = bool(Version(base_package_version) >= Version(version_to_check))
@@ -106,8 +112,8 @@ def _package_check_version(version_to_check, available_version):
 
 
 @functools.lru_cache(maxsize=256, typed=False)
-def sklearn_check_version(ver):
-    return _package_check_version(ver, sklearn_version)
+def sklearn_check_version(ver, strict=False):
+    return _package_check_version(ver, sklearn_version, strict=strict)
 
 
 def parse_dtype(dt):
