@@ -537,6 +537,15 @@ deselected_tests:
   # cluster indices being arbitrary
   - cluster/tests/test_k_means.py::test_unit_weights_vs_no_weights
 
+  # New check in sklearn 1.11. These estimators build a cache on first inference:
+  # '_cached_estimators_' (forests), '_onedal_estimator' (PCA), '_tree' (NearestNeighbors).
+  - tests/test_common.py::test_estimators[ExtraTreesClassifier(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[ExtraTreesRegressor(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[NearestNeighbors()-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[PCA()-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[RandomForestClassifier(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[RandomForestRegressor(n_estimators=5)-check_estimator_internal_state_unchanged_by_inference]
+
   # --------------------------------------------------------
   # No need to test daal4py patching
 reduced_tests:
@@ -681,3 +690,23 @@ gpu:
   # Fails for float32 due to small numeric tolerances in the order of 1e-6,
   # exposed by the random splitter update in oneDAL forest (#3649)
   - ensemble/tests/test_forest.py::test_memory_layout[float32
+
+  # New check in sklearn 1.11. LogisticRegression builds '_onedal_estimator' on first
+  # inference on GPU, which also changes the meta-estimators that wrap it.
+  - tests/test_common.py::test_estimators[FixedThresholdClassifier(estimator=LogisticRegression())-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[GridSearchCV(cv=2,error_score='raise',estimator=LogisticRegression(),param_grid={'alpha':[0.1,1.0]})-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[GridSearchCV(cv=2,error_score='raise',estimator=Pipeline(steps=[('pca',PCA()),('logisticregression',LogisticRegression())]),param_grid={'logisticregression__alpha':[0.1,1.0]})-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[HalvingGridSearchCV(cv=2,error_score='raise',estimator=LogisticRegression(),min_resources='smallest',param_grid={'alpha':[0.1,1.0]},random_state=0)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[HalvingGridSearchCV(cv=2,error_score='raise',estimator=Pipeline(steps=[('pca',PCA()),('logisticregression',LogisticRegression())]),min_resources='smallest',param_grid={'logisticregression__alpha':[0.1,1.0]},random_state=0)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[HalvingRandomSearchCV(cv=2,error_score='raise',estimator=LogisticRegression(),param_distributions={'alpha':[0.1,1.0]},random_state=0)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[HalvingRandomSearchCV(cv=2,error_score='raise',estimator=Pipeline(steps=[('pca',PCA()),('logisticregression',LogisticRegression())]),param_distributions={'logisticregression__alpha':[0.1,1.0]},random_state=0)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[LogisticRegression(max_iter=5)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[OneVsOneClassifier(estimator=LogisticRegression())-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[OneVsRestClassifier(estimator=LogisticRegression())-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[Pipeline(steps=[('scaler',StandardScaler()),('final_estimator',LogisticRegression())])-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[RFE(estimator=LogisticRegression())-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[RFECV(cv=3,estimator=LogisticRegression())-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[RandomizedSearchCV(cv=2,error_score='raise',estimator=LogisticRegression(),param_distributions={'alpha':[0.1,1.0]},random_state=0)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[RandomizedSearchCV(cv=2,error_score='raise',estimator=Pipeline(steps=[('pca',PCA()),('logisticregression',LogisticRegression())]),param_distributions={'logisticregression__alpha':[0.1,1.0]},random_state=0)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[SelfTrainingClassifier(estimator=LogisticRegression(),max_iter=5)-check_estimator_internal_state_unchanged_by_inference]
+  - tests/test_common.py::test_estimators[TunedThresholdClassifierCV(cv=3,estimator=LogisticRegression())-check_estimator_internal_state_unchanged_by_inference]
