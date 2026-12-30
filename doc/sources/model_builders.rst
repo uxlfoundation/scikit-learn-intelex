@@ -155,6 +155,8 @@ Limitations
   class', even if the trees have vector-valued leafs.
 - SHAP values cannot be calculated for multi-class classification models, nor for CatBoost regression models
   from loss functions that involve link functions (e.g. can be calculated for 'RMSE', but not for 'Poisson').
+- SHAP values cannot be calculated for CatBoost models that have leaves without training rows but with a
+  non-zero value, which can happen with monotone constraints.
 - Objectives that are not for regression nor classification (e.g. ranking) are not supported.
 - Random forests converted to TreeLite can be supported when they are for regression or binary classification,
   but not when they are for multi-class classification. In the case of binary classification, random forests

@@ -832,6 +832,19 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                 cur_tree_id = tree_id[i * n_tree_each_iter + class_label]
                 cur_tree_leaf_val = cur_tree_info["leaf_values"]
                 cur_tree_leaf_weights = cur_tree_info["leaf_weights"]
+                if any(
+                    weight == 0 and value != 0
+                    for weight, value in zip(cur_tree_leaf_weights, cur_tree_leaf_val)
+                ):
+                    # For such leaves CatBoost takes weights from the rows being explained
+                    shap_ready = False
+                # Leaves without training rows have the value 0, a tiny weight avoids 0/0
+                tiny_weight = 1e-9 * min(
+                    (weight for weight in cur_tree_leaf_weights if weight > 0), default=1
+                )
+                cur_tree_leaf_weights = [
+                    weight or tiny_weight for weight in cur_tree_leaf_weights
+                ]
                 cur_tree_depth = tree_symmetric[i][1]
                 if cur_tree_depth == 0:
                     mb.add_leaf(
@@ -862,15 +875,15 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                     # Iterate over levels, splits in json are reversed (root split is the last)
                     for cur_level in range(cur_tree_depth - 2, -1, -1):
                         cur_level_nodes = []
-                        next_level_weights = cur_tree_weights_per_level[cur_level + 1]
+                        next_level_weights = cur_tree_weights_per_level[
+                            cur_tree_depth - 1 - cur_level
+                        ]
                         cur_level_node_index = 0
                         for cur_parent in prev_level_nodes:
                             cur_level_split = splits[
                                 cur_tree_info["splits"][cur_level]["split_index"]
                             ]
                             cover_nodes = next_level_weights[cur_level_node_index]
-                            if cover_nodes == 0:
-                                shap_ready = False
                             cur_left_node = mb.add_split(
                                 tree_id=cur_tree_id,
                                 parent_id=cur_parent,
@@ -880,7 +893,8 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 default_left=model.default_left,
                                 cover=cover_nodes,
                             )
-                            # cur_level_node_index += 1
+                            cur_level_node_index += 1
+                            cover_nodes = next_level_weights[cur_level_node_index]
                             cur_right_node = mb.add_split(
                                 tree_id=cur_tree_id,
                                 parent_id=cur_parent,
@@ -890,7 +904,7 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                                 default_left=model.default_left,
                                 cover=cover_nodes,
                             )
-                            # cur_level_node_index += 1
+                            cur_level_node_index += 1
                             cur_level_nodes.append(cur_left_node)
                             cur_level_nodes.append(cur_right_node)
                         prev_level_nodes = cur_level_nodes
