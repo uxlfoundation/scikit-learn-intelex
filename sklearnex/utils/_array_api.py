@@ -33,9 +33,6 @@ from onedal.utils._array_api import _is_numpy_namespace
 
 from ..base import Tags, oneDALEstimator
 
-if sklearn_check_version("1.9"):
-    from sklearn.utils._array_api import _estimator_with_converted_arrays
-
 
 def _enable_array_api(original_class: type[oneDALEstimator]) -> type[oneDALEstimator]:
     def __sklearn_tags__(self) -> Tags:
@@ -152,8 +149,50 @@ def log_likelihood(emp_cov, precision):
 log_likelihood.__doc__ = _sklearn_log_likelihood.__doc__
 
 
-# Akin to calling scikit-learn's `_estimator_with_converted_arrays` on an
-# sklearnex estimator, but without triggering `__sklearn_array_api_convert__`
+# Taken from scikit-learn 1.10, where it was the private function
+# `_estimator_with_converted_arrays`. Version 1.11 folded it into `move_estimator_to`.
+def _convert_arrays(obj: object, converter: Callable) -> object:
+    """Convert the arrays in an object, recursing into containers and estimators.
+
+    Parameters
+    ----------
+    obj : object
+        An estimator, or the value of one of its attributes.
+
+    converter : callable
+        Takes an array and returns the converted array.
+
+    Returns
+    -------
+    converted : object
+        A copy of ``obj`` with its arrays converted, or ``obj`` itself if it
+        holds no arrays.
+    """
+    obj_type = type(obj)
+
+    if hasattr(obj, "__sklearn_array_api_convert__") and not isinstance(obj, type):
+        return obj.__sklearn_array_api_convert__(converter)
+
+    if obj_type is dict:
+        return {k: _convert_arrays(v, converter) for k, v in obj.items()}
+
+    if obj_type in (list, tuple, set, frozenset):
+        return obj_type(_convert_arrays(v, converter) for v in obj)
+
+    if hasattr(obj, "__dlpack__") or isinstance(obj, (np.ndarray, np.generic)):
+        return converter(obj)
+
+    if not hasattr(obj, "get_params") or isinstance(obj, type):
+        return obj
+
+    out = clone(obj)
+    for key, attribute in vars(obj).items():
+        setattr(out, key, _convert_arrays(attribute, converter))
+    return out
+
+
+# Akin to calling `_convert_arrays` on an sklearnex estimator, but without
+# triggering `__sklearn_array_api_convert__`
 # as defined in the estimator, and excluding some of the attributes.
 # In addition to returning the base of the converted object, it also
 # returns a boolean signaling whether the `estimator` argument has been
@@ -161,8 +200,7 @@ log_likelihood.__doc__ = _sklearn_log_likelihood.__doc__
 # under `attr_check_for_device` is on a device supported by oneDAL or not.
 # Note: the private method `__sklearn_array_api_convert__` is only ever
 # called by scikit-learn through `move_estimator_to`, which was introduced
-# in version 1.9 together with `_estimator_with_converted_arrays`, so there's
-# no further version checks here.
+# in version 1.9, so there's no further version checks here.
 def base_move_estimator_to(
     estimator,
     converter,
@@ -176,11 +214,7 @@ def base_move_estimator_to(
 
     out = clone(estimator)
     out.__dict__ = {
-        k: (
-            _estimator_with_converted_arrays(v, converter)
-            if not is_numpy_non_numeric(v)
-            else v
-        )
+        k: _convert_arrays(v, converter) if not is_numpy_non_numeric(v) else v
         for k, v in estimator.__dict__.items()
         if k not in attrs_exclude
     }
