@@ -220,6 +220,63 @@ def test_dbscan_metrics(monkeypatch, dataframe, queue, metric, p, eps):
 
 
 @pytest.mark.skipif(
+    not daal_check_version((2026, "P", 500)),
+    reason="oneDAL has no k-d and ball tree methods before 2026.5",
+)
+@pytest.mark.parametrize("algorithm", ["kd_tree", "ball_tree"])
+@pytest.mark.parametrize("leaf_size", [1, 30])
+@pytest.mark.parametrize(
+    "metric,p,eps",
+    [
+        ("euclidean", None, 1.5),
+        ("manhattan", None, 2.5),
+        ("chebyshev", None, 1.0),
+        ("minkowski", 3, 1.5),
+    ],
+)
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+def test_dbscan_tree_algorithms(
+    monkeypatch, dataframe, queue, algorithm, leaf_size, metric, p, eps
+):
+    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
+
+    from sklearnex.cluster import DBSCAN
+
+    X = _metric_data()
+    params = {"eps": eps, "min_samples": 5, "metric": metric, "p": p}
+    params.update(algorithm=algorithm, leaf_size=leaf_size)
+    expected = _sklearn_DBSCAN(**params).fit(X)
+    assert -1 in expected.labels_ and expected.labels_.max() == 2
+
+    ran_onedal = _track_onedal_fit(monkeypatch)
+    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+    result = DBSCAN(**params).fit(X_df)
+    assert ran_onedal
+    # TODO: check the core samples on GPU too once uxlfoundation/oneDAL#4001 is merged
+    on_gpu = queue is not None and queue.sycl_device.is_gpu
+    _assert_same_clustering(expected, result, check_core_samples=not on_gpu)
+
+
+# scikit-learn raises for cosine with the trees, so this must fall back to it
+@pytest.mark.allow_sklearn_fallback
+@pytest.mark.parametrize("algorithm", ["kd_tree", "ball_tree"])
+def test_dbscan_tree_algorithms_reject_cosine(monkeypatch, algorithm):
+    from sklearn.cluster import DBSCAN as _sklearn_DBSCAN
+
+    from sklearnex.cluster import DBSCAN
+
+    X = _metric_data()
+    params = {"eps": 0.05, "metric": "cosine", "algorithm": algorithm}
+    with pytest.raises(ValueError) as expected:
+        _sklearn_DBSCAN(**params).fit(X)
+    ran_onedal = _track_onedal_fit(monkeypatch)
+    with pytest.raises(ValueError) as result:
+        DBSCAN(**params).fit(X)
+    assert str(result.value) == str(expected.value)
+    assert not ran_onedal
+
+
+@pytest.mark.skipif(
     not daal_check_version((2026, "P", 300)),
     reason="oneDAL computes only the euclidean distance before 2026.3",
 )
