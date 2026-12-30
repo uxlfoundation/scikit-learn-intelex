@@ -16,7 +16,6 @@
 
 # daal4py Model builders API
 
-import warnings
 from typing import Literal, Optional
 
 import numpy as np
@@ -383,12 +382,6 @@ class GBTDAALModel(GBTDAALBaseModel):
         if pred_contribs or pred_interactions:
             if not self.supports_shap_:
                 raise TypeError("SHAP calculations are not available for this model.")
-            if self.model_type == "catboost":
-                warnings.warn(
-                    "SHAP values from models converted from CatBoost do not match "
-                    "against those of the original library. See "
-                    "https://github.com/catboost/catboost/issues/2556 for more details."
-                )
         fptype = getFPType(X)
         if self._is_regression:
             return self._predict_regression(X, fptype, pred_contribs, pred_interactions)

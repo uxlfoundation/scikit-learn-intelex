@@ -71,18 +71,6 @@ except ImportError:
 shap_unavailable_str = "SHAP Python package not available"
 cb_unavailable_str = "CatBoost not available"
 
-# CatBoost's SHAP value calculation seems to be buggy
-# See https://github.com/catboost/catboost/issues/2556
-# Disable SHAP tests temporarily until it's next major version
-if cb_available:
-    catboost_skip_shap = tuple(map(int, cb.__version__.split("."))) < (1, 4, 0)
-else:
-    catboost_skip_shap = True
-catboost_skip_shap_msg = (
-    "CatBoost SHAP calculation is buggy. "
-    "See https://github.com/catboost/catboost/issues/2556."
-)
-
 
 # Note: models have an attribute telling whether SHAP calculations
 # are supported for it or not. When that attribute is 'False', attempts
@@ -1316,7 +1304,6 @@ def test_catboost_regression(
 
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
-@pytest.mark.skipif(catboost_skip_shap, reason=catboost_skip_shap_msg)
 @pytest.mark.parametrize("objective", ["RMSE", "Tweedie:variance_power=1.99"])
 @pytest.mark.parametrize("boost_from_average", [False, True])
 @pytest.mark.parametrize("nan_mode", ["Forbidden", "Min", "Max"])
@@ -1337,31 +1324,95 @@ def test_catboost_shap(
         empty_trees,
         boost_from_average,
     )
-    if scale != 1:
-        bias = cb_model.get_scale_and_bias()[1]
-        cb_model.set_scale_and_bias(scale, bias)
-    d4p_model = d4p.mb.convert_model(cb_model)
-
-    if not d4p_model.supports_shap_:
-        pytest.skip("Not implemented.")
-
-    assert d4p_model.model_type == "catboost"
-    assert d4p_model.is_regressor_
-    assert d4p_model.n_classes_ == 1
-    assert d4p_model.n_features_in_ == cb_model.n_features_in_
-
     rng = np.random.default_rng(seed=123)
     X_test = rng.standard_normal(size=(3, cb_model.n_features_in_), dtype=dtype)
     if nan_mode != "Forbidden":
         X_test[:, 2:] = np.nan
         X_test[-1] = np.nan
+    expected = cb_model.get_feature_importance(cb.Pool(X_test), type="ShapValues")
 
+    if scale != 1:
+        # CatBoost does not calculate SHAP values for scaled models
+        bias = cb_model.get_scale_and_bias()[1]
+        cb_model.set_scale_and_bias(scale, bias)
+        expected *= scale
+        expected[:, -1] += bias * (1 - scale)
+    d4p_model = d4p.mb.convert_model(cb_model)
+
+    assert d4p_model.supports_shap_
+    assert d4p_model.model_type == "catboost"
+    assert d4p_model.is_regressor_
+    assert d4p_model.n_classes_ == 1
+    assert d4p_model.n_features_in_ == cb_model.n_features_in_
+
+    np.testing.assert_allclose(
+        d4p_model.predict(X_test, pred_contribs=True), expected, atol=1e-5, rtol=1e-5
+    )
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+@pytest.mark.parametrize("objective", ["RMSE", "Logloss"])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_catboost_shap_splits_without_training_rows(objective, dtype):
+    X, y = make_regression(n_samples=200, n_features=4, random_state=123)
+    if objective == "Logloss":
+        y = (y > 0).astype(int)
+    cb_model = cb.CatBoost(
+        {
+            "objective": objective,
+            "depth": 6,
+            "iterations": 20,
+            "random_seed": 123,
+            "thread_count": 1,
+            "allow_writing_files": False,
+        }
+    ).fit(X, y, verbose=0)
+    assert (cb_model.get_leaf_weights() == 0).any()
+
+    d4p_model = d4p.mb.convert_model(cb_model)
+    assert d4p_model.supports_shap_
+
+    # Rows far from the training data also end in leaves without training rows
+    rng = np.random.default_rng(seed=123)
+    X_test = np.r_[X[:5], rng.uniform(-10, 10, size=(5, 4))].astype(dtype)
     np.testing.assert_allclose(
         d4p_model.predict(X_test, pred_contribs=True),
         cb_model.get_feature_importance(cb.Pool(X_test), type="ShapValues"),
-        atol=1e-5,
-        rtol=1e-5,
+        atol=1e-4,
+        rtol=1e-4,
     )
+    # CatBoost stores the intercept differently, so compare the features only
+    interactions = cb_model.get_feature_importance(
+        cb.Pool(X_test), type="ShapInteractionValues"
+    )
+    np.testing.assert_allclose(
+        d4p_model.predict(X_test, pred_interactions=True)[:, :-1, :-1],
+        interactions[:, :-1, :-1],
+        atol=1e-4,
+        rtol=1e-4,
+    )
+
+
+@pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
+def test_catboost_shap_monotone_constraints():
+    X, y = make_regression(n_samples=200, n_features=3, random_state=123)
+    cb_model = cb.CatBoostRegressor(
+        monotone_constraints=[1, 0, 0],
+        depth=4,
+        iterations=20,
+        random_seed=123,
+        thread_count=1,
+        verbose=0,
+        allow_writing_files=False,
+    ).fit(X, y)
+    # Leaves without training rows usually have the value 0, but not here
+    weights, values = cb_model.get_leaf_weights(), cb_model.get_leaf_values()
+    assert ((weights == 0) & (values != 0)).any()
+
+    d4p_model = d4p.mb.convert_model(cb_model)
+    assert not d4p_model.supports_shap_
+    with pytest.raises(TypeError, match="SHAP calculations are not available"):
+        d4p_model.predict(X, pred_contribs=True)
 
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
