@@ -1352,8 +1352,9 @@ def test_catboost_shap(
 
 @pytest.mark.skipif(not cb_available, reason=cb_unavailable_str)
 @pytest.mark.parametrize("objective", ["RMSE", "Logloss"])
+@pytest.mark.parametrize("row_weight", [1, 1e-7])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_catboost_shap_splits_without_training_rows(objective, dtype):
+def test_catboost_shap_splits_without_training_rows(objective, row_weight, dtype):
     X, y = make_regression(n_samples=200, n_features=4, random_state=123)
     if objective == "Logloss":
         y = (y > 0).astype(int)
@@ -1362,11 +1363,12 @@ def test_catboost_shap_splits_without_training_rows(objective, dtype):
             "objective": objective,
             "depth": 6,
             "iterations": 20,
+            "bootstrap_type": "No",
             "random_seed": 123,
             "thread_count": 1,
             "allow_writing_files": False,
         }
-    ).fit(X, y, verbose=0)
+    ).fit(X, y, sample_weight=np.full(len(y), row_weight), verbose=0)
     assert (cb_model.get_leaf_weights() == 0).any()
 
     d4p_model = d4p.mb.convert_model(cb_model)

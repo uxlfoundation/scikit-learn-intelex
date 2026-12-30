@@ -838,9 +838,12 @@ def get_gbt_model_from_catboost(booster: Any) -> Any:
                 ):
                     # For such leaves CatBoost takes weights from the rows being explained
                     shap_ready = False
-                # A tiny weight avoids 0/0 in leaves without training rows, their value is 0
+                # Leaves without training rows have the value 0, a tiny weight avoids 0/0
+                tiny_weight = 1e-9 * min(
+                    (weight for weight in cur_tree_leaf_weights if weight > 0), default=1
+                )
                 cur_tree_leaf_weights = [
-                    weight or 1e-9 for weight in cur_tree_leaf_weights
+                    weight or tiny_weight for weight in cur_tree_leaf_weights
                 ]
                 cur_tree_depth = tree_symmetric[i][1]
                 if cur_tree_depth == 0:
