@@ -42,9 +42,7 @@ from sklearnex.tests.utils.spmd import (
 @pytest.mark.mpi
 def test_covariance_spmd_gold(dataframe, queue):
     # Import spmd and batch algo
-    from sklearnex.preview.covariance import (
-        EmpiricalCovariance as EmpiricalCovariance_Batch,
-    )
+    from sklearnex.covariance import EmpiricalCovariance as EmpiricalCovariance_Batch
     from sklearnex.spmd.covariance import EmpiricalCovariance as EmpiricalCovariance_SPMD
 
     # Create gold data and convert to dataframe
@@ -66,7 +64,10 @@ def test_covariance_spmd_gold(dataframe, queue):
 
     # Ensure results of batch algo match spmd
     spmd_result = EmpiricalCovariance_SPMD().fit(local_dpt_data)
-    batch_result = EmpiricalCovariance_Batch().fit(data)
+    batch = EmpiricalCovariance_Batch()
+    # Compare against oneDAL, not the scikit-learn path taken for small inputs.
+    batch._fallback_on_small_data = False
+    batch_result = batch.fit(data)
 
     assert_allclose(
         _as_numpy(spmd_result.covariance_), _as_numpy(batch_result.covariance_)
@@ -91,9 +92,7 @@ def test_covariance_spmd_synthetic(
     n_samples, n_features, assume_centered, dataframe, queue, dtype
 ):
     # Import spmd and batch algo
-    from sklearnex.preview.covariance import (
-        EmpiricalCovariance as EmpiricalCovariance_Batch,
-    )
+    from sklearnex.covariance import EmpiricalCovariance as EmpiricalCovariance_Batch
     from sklearnex.spmd.covariance import EmpiricalCovariance as EmpiricalCovariance_SPMD
 
     # Generate data and convert to dataframe
@@ -108,7 +107,9 @@ def test_covariance_spmd_synthetic(
         spmd_result = EmpiricalCovariance_SPMD(assume_centered=assume_centered).fit(
             local_dpt_data
         )
-    batch_result = EmpiricalCovariance_Batch(assume_centered=assume_centered).fit(data)
+    batch = EmpiricalCovariance_Batch(assume_centered=assume_centered)
+    batch._fallback_on_small_data = False
+    batch_result = batch.fit(data)
 
     atol = 1e-5 if dtype == np.float32 else 1e-7
     assert_allclose(

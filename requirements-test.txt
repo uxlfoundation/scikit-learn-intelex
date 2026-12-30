@@ -7,7 +7,7 @@ numpy>=2.0.0 ; python_version >= '3.12'
 scikit-learn==1.9.1
 pandas==3.1.2
 xgboost==3.2.0 ; python_version <= '3.11'
-xgboost==3.4.1 ; python_version >= '3.12'
+xgboost==3.5.0 ; python_version >= '3.12'
 lightgbm==4.7.0
 # TODO: Remove condition when catboost releases py3.15 package
 catboost==1.2.10 ; python_version < '3.15'

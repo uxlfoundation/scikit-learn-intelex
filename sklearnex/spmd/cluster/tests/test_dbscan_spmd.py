@@ -104,3 +104,27 @@ def test_dbscan_spmd_synthetic(
     # Ensure meaningful test setup
     if np.all(batch_model.labels_ == -1):
         raise ValueError("No labels given - try raising epsilon")
+
+
+@pytest.mark.skipif(
+    not _mpi_libs_and_gpu_available,
+    reason="GPU device and MPI libs required for test",
+)
+@pytest.mark.parametrize(
+    "dataframe,queue",
+    get_dataframes_and_queues(dataframe_filter_="dpnp,torch", device_filter_="gpu"),
+)
+@pytest.mark.mpi
+def test_dbscan_spmd_unsupported_raises(dataframe, queue):
+    from sklearnex.spmd.cluster import DBSCAN as DBSCAN_SPMD
+
+    data = np.array([[1, 2], [2, 2], [2, 3], [8, 7], [8, 8], [25, 80]])
+    local_dpt_data = _convert_to_dataframe(
+        _get_local_tensor(data), sycl_queue=queue, target_df=dataframe
+    )
+    # scikit-learn would cluster each rank's rows separately
+    model = DBSCAN_SPMD(
+        eps=3, min_samples=2, metric="minkowski", metric_params={"w": [1, 2]}
+    )
+    with pytest.raises(RuntimeError, match="not supported"):
+        model.fit(local_dpt_data)

@@ -100,6 +100,7 @@ The following patched classes have support for array API inputs:
 - :obj:`sklearnex.basic_statistics.BasicStatistics`
 - :obj:`sklearnex.basic_statistics.IncrementalBasicStatistics`
 - :obj:`sklearn.cluster.DBSCAN`
+- :obj:`sklearn.cluster.HDBSCAN`
 - :obj:`sklearn.cluster.KMeans`
 - :obj:`sklearn.covariance.EmpiricalCovariance`
 - :obj:`sklearnex.covariance.IncrementalEmpiricalCovariance`
@@ -164,6 +165,11 @@ Calling such methods from a KNN estimator from the |sklearnex| that was fitted t
 API inputs will work, but it will do so by transferring the data to host if not already
 there, passing the intermediate object to |sklearn|, and outputting a host NumPy array.
 
+Likewise, :obj:`sklearn.cluster.HDBSCAN` keeps its ``_single_linkage_tree_`` attribute as a NumPy
+array on host, and :meth:`~sklearn.cluster.HDBSCAN.dbscan_clustering` computes its result from it
+through |sklearn| and outputs a host NumPy array. Fits of this class that fall back to |sklearn|
+also run on host and produce NumPy attributes.
+
 Note that some cases of estimator-specific methods are still fully array API compatible -
 for example, :meth:`sklearn.neighbors.NearestNeighbors.kneighbors` will produce outputs
 of array API classes when fitted to them.
@@ -182,6 +188,7 @@ another.
 This function is only supported for the following estimators from the |sklearnex|:
 
 - :obj:`sklearnex.basic_statistics.BasicStatistics`
+- :obj:`sklearn.cluster.HDBSCAN`
 - :obj:`sklearn.linear_model.LinearRegression`
 - :obj:`sklearn.linear_model.Ridge`
 - :obj:`sklearnex.linear_model.IncrementalLinearRegression`
