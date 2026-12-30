@@ -38,6 +38,7 @@ from sklearn.datasets import load_diabetes, load_iris
 from sklearn.neighbors._base import KNeighborsMixin
 from sklearn.utils.validation import check_is_fitted
 
+from daal4py.sklearn._utils import daal_check_version
 from onedal.datatypes import from_table, to_table
 from onedal.tests.utils._dataframes_support import _as_numpy, _convert_to_dataframe
 from sklearnex import (
@@ -180,6 +181,13 @@ SPECIAL_INSTANCES = sklearn_clone_dict(
         ]
     }
 )
+
+# brute force is a separate oneDAL method, and centers are extra oneDAL results
+if PREVIEW_ENABLED and daal_check_version((2026, "P", 300)):
+    from sklearnex.preview.cluster import HDBSCAN
+
+    for _instance in (HDBSCAN(algorithm="brute"), HDBSCAN(store_centers="both")):
+        SPECIAL_INSTANCES[str(_instance)] = _instance
 
 
 # Some estimators have methods that are dynamically defined through '@available_if'

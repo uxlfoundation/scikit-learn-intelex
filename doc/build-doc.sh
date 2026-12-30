@@ -16,6 +16,7 @@ set -e
 # limitations under the License.
 #===============================================================================
 
+cd "$(dirname "${BASH_SOURCE[0]}")"
 SAMPLES_DIR=sources/samples
 
 # remove the samples folder if it exists
@@ -25,11 +26,9 @@ if [ -d "$SAMPLES_DIR" ]; then rm -Rf $SAMPLES_DIR; fi
 mkdir $SAMPLES_DIR
 
 # copy jupyter notebooks
-cd ..
-rsync -a --exclude='daal4py_data_science.ipynb' examples/notebooks/*.ipynb doc/$SAMPLES_DIR
+rsync -a --exclude='daal4py_data_science.ipynb' ../examples/notebooks/*.ipynb "$SAMPLES_DIR"
 
 # build the documentation
-cd doc
 export SPHINXOPTS="-W" # used by sphinx-build
 export O=${SPHINXOPTS} # makefile overrides SPHINXOPTS
 
@@ -43,16 +42,22 @@ export O=${SPHINXOPTS} # makefile overrides SPHINXOPTS
 # In the second case, it will generate a versioned entry (year.month)
 # under '_build', with the doctrees inside that versioned folder.
 # Those are directly copyable to the 'gh-pages' branch to be deployed.
+HTML_DIR=_build/html
 if [[ "$*" == *"--gh-pages"* ]]; then
     export DOC_VERSION=$(python -c "from sources.conf import version; print(version)")
     export SPHINXPROJ=scikit-learn-intelex
     export BUILDDIR=_build
     export SOURCEDIR=sources
 
-    sphinx-build -b html $SPHINXOPTS $SOURCEDIR $BUILDDIR/$SPHINXPROJ/$DOC_VERSION
+    HTML_DIR=$BUILDDIR/$SPHINXPROJ/$DOC_VERSION
+    sphinx-build -b html $SPHINXOPTS "$SOURCEDIR" "$HTML_DIR"
     echo "<meta http-equiv=\"refresh\" content=\"0; URL='/$SPHINXPROJ/$DOC_VERSION/'\" / >" >> $BUILDDIR/$SPHINXPROJ/index.html
 else
     make html
+fi
+
+if [[ "$*" != *"--no-md"* ]]; then
+    python export_markdown.py "$HTML_DIR"
 fi
 
 #Run the link-checker after build avoid rate limit errors

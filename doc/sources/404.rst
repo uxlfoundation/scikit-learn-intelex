@@ -21,6 +21,6 @@ Page not found
 Unfortunately, we could not find the page you were looking for. Try:
 
 - using :ref:`search <search>` to browse documentation
-- checking the table of contents on the left
+- browsing the :doc:`table of contents <index>`
 - filing an `issue <https://github.com/uxlfoundation/scikit-learn-intelex/issues>`_ or
   starting a `discussion <https://github.com/uxlfoundation/scikit-learn-intelex/discussions>`_ on GitHub

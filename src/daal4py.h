@@ -43,12 +43,6 @@ using daal::services::LibraryVersionInfo;
 
 #define NTYPE PyObject *
 
-#if PY_VERSION_HEX < 0x03000000
-    #define PyUnicode_Check(_x)      PyString_Check(_x)
-    #define PyUnicode_AsUTF8(_x)     PyString_AsString(_x)
-    #define PyUnicode_FromString(_x) PyString_FromString(_x)
-#endif
-
 #include "data_management/data/internal/finiteness_checker.h"
 #include "data_management/data/internal/train_test_split.h"
 

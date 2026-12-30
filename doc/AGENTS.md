@@ -36,3 +36,4 @@ Production deployment: `./build-doc.sh --gh-pages`
 - Use Sphinx roles for API names (`:obj:`, `:class:`, `:func:`) and the `|sklearnex|` / `|onedal|` substitutions from `rst_prolog` in `sources/conf.py`, not raw double backticks or spelled-out product names.
 - Keep pages user-facing. Implementation detail belongs in code comments or `AGENTS.md`.
 - When revising a page, shorten or replace text rather than appending to it.
+- When adding, renaming, or removing a user-facing page in `sources/`, update its link in `llms.txt`. It is deployed outside Sphinx, so the link checker won't catch a stale entry.

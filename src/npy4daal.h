@@ -21,13 +21,11 @@
 #include <numpy/arrayobject.h>
 #include "daal4py_defines.h"
 
-#if PY_VERSION_HEX >= 0x03000000
-    #define PyString_Check(name)                PyUnicode_Check(name)
-    #define PyString_AsString(str)              PyUnicode_AsUTF8(str)
-    #define PyString_FromString(str)            PyUnicode_FromString(str)
-    #define PyString_FromStringAndSize(str, sz) PyUnicode_FromStringAndSize(str, sz)
-    #define PyInt_AsSsize_t                     PyLong_AsSsize_t
-#endif
+#define PyString_Check(name)                PyUnicode_Check(name)
+#define PyString_AsString(str)              PyUnicode_AsUTF8(str)
+#define PyString_FromString(str)            PyUnicode_FromString(str)
+#define PyString_FromStringAndSize(str, sz) PyUnicode_FromStringAndSize(str, sz)
+#define PyInt_AsSsize_t                     PyLong_AsSsize_t
 
 #if NPY_ABI_VERSION < 0x02000000
     #define PyDataType_ELSIZE(descr) ((descr)->elsize)
