@@ -21,3 +21,5 @@ from ...decomposition import PCA as base_PCA
 
 class PCA(base_PCA):
     _onedal_PCA = staticmethod(onedal_PCA)
+    # Each rank sees only its local shard; refitting on some ranks only would hang.
+    _refit_for_noise_variance = False
