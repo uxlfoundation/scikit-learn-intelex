@@ -173,6 +173,25 @@ def test_changed_estimated_attributes(with_array_api, dataframe, queue):
     assert np.array_equal(_as_numpy(est.transform(X)), _as_numpy(est0.transform(X)))
 
 
+@pytest.mark.parametrize("dataframe,queue", get_dataframes_and_queues())
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("svd_solver", ["covariance_eigh", "full"])
+def test_noise_variance_large_scale_feature(dataframe, queue, dtype, svd_solver):
+    # the discarded eigenvalues are below the rounding error of the total variance
+    skip_array_api_strict_readonly(dataframe)
+
+    rng = np.random.default_rng(seed=4)
+    X = np.zeros((500, 4))
+    X[:, :2] = rng.normal(size=(500, 2)) * [3e7, 1e7]
+    X = _convert_to_dataframe(X.astype(dtype), sycl_queue=queue, target_df=dataframe)
+
+    est = PCA(n_components=2, svd_solver=svd_solver).fit(X)
+
+    # the two constant features leave no variance outside of the first two components
+    assert est.components_.shape == (2, 4)
+    assert_allclose(_as_numpy(est.noise_variance_), 0.0, atol=1e-6)
+
+
 @pytest.mark.allow_sklearn_fallback
 @pytest.mark.parametrize("n_components", [None, 2])
 def test_create_model_behavior(n_components):

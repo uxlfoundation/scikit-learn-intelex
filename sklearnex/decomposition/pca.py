@@ -73,6 +73,8 @@ class PCA(oneDALEstimator, _sklearn_PCA):
         self.random_state = random_state
 
     _onedal_PCA = staticmethod(onedal_PCA)
+    # A second fit gives an accurate noise variance when little variance is discarded.
+    _refit_for_noise_variance = True
 
     def _onedal_supported(self, method_name, *data):
         class_name = self.__class__.__name__
@@ -186,7 +188,9 @@ class PCA(oneDALEstimator, _sklearn_PCA):
         explained_variance = self._onedal_estimator.explained_variance_
         if self._n_components_ < n_sf_min:
             if explained_variance.shape[0] == n_sf_min:
-                return xp.mean(explained_variance[self._n_components_ :])
+                return xp.mean(
+                    xp.clip(explained_variance[self._n_components_ :], 0.0, None)
+                )
             elif explained_variance.shape[0] < n_sf_min:
                 # replicates capability seen in sklearn.PCA._fit_truncated
                 # this is necessary as oneDAL will fit only to self.n_components
@@ -269,6 +273,17 @@ class PCA(oneDALEstimator, _sklearn_PCA):
         }
         self._onedal_estimator = self._onedal_PCA(**onedal_params)
         self._onedal_estimator.fit(X, queue=queue)
+
+        n_sf_min = min(X.shape)
+        if self._refit_for_noise_variance and n_components < n_sf_min:
+            # the discarded variance is lost to rounding when it is a tiny part of the
+            # total, so all eigenvalues are needed to get the noise variance
+            total_var = xp.sum(self._onedal_estimator.var_)
+            resid_var = total_var - xp.sum(self._onedal_estimator.explained_variance_)
+            if resid_var <= xp.finfo(X.dtype).eps ** 0.5 * total_var:
+                onedal_params["n_components"] = n_sf_min
+                self._onedal_estimator = self._onedal_PCA(**onedal_params)
+                self._onedal_estimator.fit(X, queue=queue)
 
         self.n_samples_ = X.shape[0]
         self.n_features_in_ = X.shape[1]
