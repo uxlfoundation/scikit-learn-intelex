@@ -408,7 +408,7 @@ def test_constant_feature_with_large_offset(
     dataframe, queue, init, dtype, offset, with_array_api
 ):
     X, y = make_blobs(
-        300, centers=[[0, 0], [20, 0], [0, 20]], shuffle=False, random_state=0
+        300, centers=np.array([[0, 0], [20, 0], [0, 20]]), shuffle=False, random_state=0
     )
     X = np.column_stack([np.full(300, offset), X]).astype(dtype)
     centers = np.stack([X[y == i].mean(axis=0, dtype=np.float64) for i in range(3)])
@@ -417,7 +417,8 @@ def test_constant_feature_with_large_offset(
     if init == "arraylike":
         init = X_df[::100, :]
     elif init == "callable":
-        init = lambda X, n_clusters, random_state: X[::100, :]
+        # the callable path converts its return value with numpy
+        init = lambda X, n_clusters, random_state: _as_numpy(X[::100, :])
 
     km = KMeans(n_clusters=3, init=init, random_state=0).fit(X_df)
     labels = _as_numpy(km.labels_)
