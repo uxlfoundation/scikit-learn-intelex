@@ -399,6 +399,52 @@ def test_array_api_dispatch_results(xp, device, with_array_api):
     _check_kmeans_results(km, X, X_np)
 
 
+@pytest.mark.parametrize(
+    "dataframe,queue", get_dataframes_and_queues("numpy,dpnp,array_api")
+)
+@pytest.mark.parametrize("init", ["k-means++", "random", "arraylike", "callable"])
+@pytest.mark.parametrize("dtype,offset", [(np.float32, 1e5), (np.float64, 1e10)])
+def test_constant_feature_with_large_offset(
+    dataframe, queue, init, dtype, offset, with_array_api
+):
+    X, y = make_blobs(
+        300, centers=np.array([[0, 0], [20, 0], [0, 20]]), shuffle=False, random_state=0
+    )
+    X = np.column_stack([np.full(300, offset), X]).astype(dtype)
+    centers = np.stack([X[y == i].mean(axis=0, dtype=np.float64) for i in range(3)])
+    X_df = _convert_to_dataframe(X, sycl_queue=queue, target_df=dataframe)
+
+    if init == "arraylike":
+        init = X_df[::100, :]
+    elif init == "callable":
+        # the callable path converts its return value with numpy
+        init = lambda X, n_clusters, random_state: _as_numpy(X[::100, :])
+
+    km = KMeans(n_clusters=3, init=init, random_state=0).fit(X_df)
+    labels = _as_numpy(km.labels_)
+    order = [labels[y == i][0] for i in range(3)]
+
+    assert sorted(order) == [0, 1, 2]
+    assert_allclose(labels, np.take(order, y))
+    assert_allclose(_as_numpy(km.cluster_centers_)[order], centers, rtol=1e-4, atol=1e-5)
+    assert_allclose(km.inertia_, np.square(X - centers[y]).sum(), rtol=1e-4)
+    assert_allclose(_as_numpy(km.predict(X_df)), labels)
+    assert_allclose(km.score(X_df), -km.inertia_, rtol=1e-4)
+
+
+@pytest.mark.parametrize("dtype,offset", [(np.float32, 2.5e3), (np.float64, 6e7)])
+def test_many_clusters_with_offset(dtype, offset):
+    y = np.tile(np.arange(100), 20)
+    noise = np.random.default_rng(0).normal(scale=0.1, size=y.size)
+    X = np.column_stack([np.full(y.size, offset), y + noise]).astype(dtype)
+
+    km = KMeans(n_clusters=100, init=X[:100], n_init=1).fit(X)
+
+    assert_allclose(km.labels_, y)
+    assert_allclose(km.predict(X), y)
+    assert_allclose(km.score(X), -km.inertia_, rtol=1e-4)
+
+
 # TODO: update this once scikit-learn introduces a config option
 # to control whether the attributes are always numpy or follow 'X'
 @pytest.mark.skipif(

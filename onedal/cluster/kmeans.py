@@ -81,6 +81,18 @@ class KMeans(ABC):
         """Compute absolute tolerance from relative tolerance using data variance."""
         self._tol = self._tolerance(X_table, self.tol, is_csr, dtype)
 
+    def _is_far_from_origin(self, offset, spread, dtype):
+        """Check if dense data has to be shifted to get accurate distances.
+
+        oneDAL computes distances as ``||x||^2 - 2 x.c + ||c||^2``, so their
+        rounding error grows with the squared offset of the data, while the
+        distances themselves only depend on its squared spread.
+        """
+        return np.finfo(dtype).eps * np.square(offset).sum() > 1e-5 * spread
+
+    def _subtract_offset(self, X, offset_table):
+        return to_table(X - from_table(offset_table, like=X), queue=QM.get_global_queue())
+
     def _get_onedal_params(self, is_csr=False, dtype=np.float32, result_options=None):
         thr = self._tol if hasattr(self, "_tol") else self.tol
         return {
@@ -180,10 +192,21 @@ class KMeans(ABC):
         )
 
     def _predict_backend(self, X, X_table, result_options=None):
-        params = self._get_onedal_params(
-            is_csr=_is_csr(X), dtype=X_table.dtype, result_options=result_options
-        )
-        return self.infer(params, self.model_, X_table)
+        is_csr, dtype, model = _is_csr(X), X_table.dtype, self.model_
+
+        if not is_csr:
+            centers = from_table(model.centroids)
+            offset = centers.mean(axis=0, keepdims=True, dtype=np.float64).astype(dtype)
+            centers = centers - offset
+            spread = np.square(centers).sum(axis=1).mean()
+            if self._is_far_from_origin(offset, spread, dtype):
+                queue = QM.get_global_queue()
+                X_table = self._subtract_offset(X, to_table(offset, queue=queue))
+                model = self.model()
+                model.centroids = to_table(centers, queue=queue)
+
+        params = self._get_onedal_params(is_csr, dtype, result_options)
+        return self.infer(params, model, X_table)
 
     @supports_queue
     def fit(self, X, y=None, queue=None):
@@ -191,6 +214,15 @@ class KMeans(ABC):
         X_table = to_table(X, queue=queue)
         dtype = X_table.dtype
         self._input_type = return_type_constructor(X)  # lightweight callable
+
+        offset_table = None
+        if not is_csr:
+            bs = self._get_basic_statistics_backend("mean|variance")
+            res = bs._compute_raw(X_table, to_table(None), dtype, is_csr)
+            mean, variance = from_table(res.mean, res.variance)
+            if self._is_far_from_origin(mean, variance.sum(), dtype):
+                offset_table = res.mean
+                X_table = self._subtract_offset(X, offset_table)
 
         self._compute_tolerance(X_table, is_csr, dtype)
         self.n_features_in_ = X_table.column_count
@@ -249,6 +281,12 @@ class KMeans(ABC):
                     X, init, random_state, dtype=dtype
                 )
 
+            # k-means++ and random already select from the shifted data
+            if offset_table is not None and not isinstance(init, str):
+                centroids_table = self._subtract_offset(
+                    from_table(centroids_table, like=X), offset_table
+                )
+
             if self.verbose:
                 print("Initialization complete")
 
@@ -268,6 +306,10 @@ class KMeans(ABC):
         self.n_iter_ = best_n_iter
         self.inertia_ = best_inertia
         self.labels_ = from_table(best_labels, like=X)[:, 0]
+
+        if offset_table is not None:
+            centers, offset = from_table(best_model.centroids, offset_table, like=X)
+            self.model_.centroids = to_table(centers + offset, queue=queue)
         return self
 
     @property
